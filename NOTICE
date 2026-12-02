@@ -1,0 +1,44 @@
+WHEREAS, the software known as "Transform" (the "Software") is proprietary to and distributed by rebis-org;
+
+WHEREAS, the Software is maintained through contributions made by rebis-org and, as of the date of this NOTICE, all contributors to the Software are affiliated with or otherwise contributing on behalf of rebis-org; any future contributor shall be required to agree to the applicable contribution licensing terms or contributor license agreement as specified before such contribution is accepted;
+
+NOW, THEREFORE, the Software is made available subject to the terms and conditions set forth in this NOTICE and under either the GNU Affero General Public License, Version 3 (SPDX identifier: AGPL-3.0-only), or the Mulan Public License, Version 2, as applicable.
+
+The recipient shall be entitled to exercise such rights in and to the Software as are expressly granted under either the GNU Affero General Public License, Version 3 or the Mulan Public License, Version 2, as applicable; provided, however, that the selection of the governing license shall be subject to the limitation set forth herein.
+
+To the extent that the laws of the People's Republic of China apply to any use, reproduction, modification, distribution, or other exercise of rights in and to the Software, such exercise of rights shall be governed solely by the Mulan Public License, Version 2. In all other cases, the recipient may elect either the GNU Affero General Public License, Version 3 or the Mulan Public License, Version 2, subject to the terms and conditions of the license so elected.
+
+For the avoidance of doubt, where the laws of the People's Republic of China apply to an exercise of rights in and to the Software, the GNU Affero General Public License, Version 3 shall not be available as the governing license for such exercise of rights.
+
+The complete and authoritative texts of the GNU Affero General Public License, Version 3 and the Mulan Public License, Version 2 are incorporated herein by reference and shall govern the respective rights and obligations of the recipient. Nothing in this NOTICE shall be construed to modify, supersede, waive, or otherwise alter any term or condition of the applicable license, except to the extent that this NOTICE expressly reserves rights or identifies materials that are not included in the rights granted under the applicable license.
+
+Only those rights expressly granted under the applicable license are granted to the recipient. All rights not expressly granted are reserved by their respective rights holders.
+
+For purposes of this NOTICE, the Software refers to the software and source materials distributed by rebis-org under the applicable license. Files and directories distributed together with the Software, including, without limitation, LICENSE, COPYING, NOTICE, README.md, and other licensing or attribution materials, may contain notices or terms applicable to particular materials and shall not, solely by reason of their inclusion in the repository or distribution, be deemed to expand or alter the rights granted under the applicable license.
+
+Community health, administrative, governance, and other organizational materials contained in the repository are not, solely by reason of their inclusion in the repository, subject to the rights granted under this NOTICE, except to the extent that a particular file or material expressly states otherwise.
+
+Notwithstanding anything to the contrary contained in the applicable license, the icons contained in the following directories are not included in the rights granted by rebis-org under the applicable license, to the extent that such rights are owned or controlled by rebis-org:
+
+* src/platforms/darwin/Sources/Resources/Icons/App/App.icon/Assets/
+* src/platforms/darwin/Sources/Resources/Assets.xcassets/AppIcon.appiconset/
+* src/platforms/darwin/Sources/Resources/Icons/Document/
+* src/platforms/darwin/Sources/Resources/Icons/App/App.icns
+
+Such icons and related artwork are reserved by rebis-org and may not, without the prior written permission of rebis-org, be used in any redistributed application, public release, application-store listing, product, service, or branding, including, without limitation, in connection with any product or service derived from or based upon the Software.
+
+Certain icons contained in the foregoing directories are derived from or incorporate works provided by third parties, including works from tabler/tabler and lucide-icons/lucide. The applicable source files retain the relevant third-party notices, and such third-party works remain subject to their respective licenses. The foregoing reservation applies solely to rights owned or controlled by rebis-org and shall not limit, restrict, supersede, or otherwise affect any rights granted by third parties with respect to their respective works.
+
+No trademark, trade name, service mark, or other branding rights are granted under this NOTICE or under the applicable software license, except to the extent such rights are expressly granted by applicable law or by their respective rights holders.
+
+"Transform" is the name of the Software and is not, as of the date of this NOTICE, a registered trademark of rebis-org. The name "Transform" may be used descriptively, including for the purpose of identifying or referring to a work derived from, based upon, or incorporating the Software. Without the prior written permission of rebis-org, however, the name "Transform" may not be used as the name or branding of a competing commercial product or service, or in any manner that falsely suggests or implies endorsement, affiliation, sponsorship, authorization, or other association with rebis-org.
+
+Nothing in this NOTICE shall be construed as granting any right to use the name, logo, iconography, branding, or other distinctive indicia of rebis-org, except as expressly permitted herein or by applicable law.
+
+To the extent that the Software incorporates or distributes third-party software, artwork, documentation, or other materials, such materials remain subject to their respective licenses, notices, and rights. Nothing in this NOTICE shall be construed as modifying or restricting rights that a third party has independently granted with respect to its own materials.
+
+rebis-org holds the rights applicable to the portions of the Software owned or controlled by rebis-org. Official builds of the Software distributed through the Apple App Store or other official distribution channels may be subject to separate end-user license terms, distribution terms, or other contractual conditions established by rebis-org or the applicable distribution platform. Such terms shall not, by themselves, modify the licensing terms applicable to the source code of the Software under this NOTICE.
+
+For the avoidance of doubt, this NOTICE does not purport to grant any rights beyond those expressly granted under the applicable license, nor does it limit any rights that cannot lawfully be limited under applicable law.
+
+By obtaining, using, reproducing, modifying, distributing, or otherwise exercising rights in and to the Software, the recipient acknowledges that such activities are subject to this NOTICE and to the terms and conditions of the applicable license.
