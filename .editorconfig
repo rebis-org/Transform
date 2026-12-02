@@ -1,0 +1,134 @@
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+tab_width = 2
+
+[*.{c,h,cc,cpp,cxx,c++,hpp,hxx,hh,inc}]
+indent_style = tab
+indent_size = 8
+tab_width = 8
+max_line_length = 80
+
+[Makefile]
+indent_style = tab
+indent_size = 4
+tab_width = 4
+
+[*.go]
+indent_style = tab
+indent_size = 4
+tab_width = 4
+max_line_length = off
+
+[*.{kt,kts}]
+indent_style = space
+indent_size = 4
+tab_width = 4
+max_line_length = 100
+ktlint_code_style = android_studio
+ktlint_standard_no-wildcard-imports = enabled
+ktlint_standard_argument-list-wrapping = disabled
+ktlint_standard_parameter-list-wrapping = disabled
+ktlint_standard_function-signature = disabled
+ktlint_standard_trailing-comma-on-call-site = disabled
+ktlint_standard_trailing-comma-on-declaration-site = disabled
+ktlint_standard_blank-line-between-when-conditions = disabled
+ktlint_standard_indent = disabled
+ktlint_standard_function-naming = disabled
+ktlint_standard_property-naming = disabled
+ktlint_standard_wrapping = disabled
+ktlint_standard_function-literal = disabled
+ktlint_standard_annotation = disabled
+ktlint_standard_spacing-between-declarations-with-annotations = disabled
+ktlint_standard_function-type-modifier-spacing = disabled
+ktlint_standard_class-signature = disabled
+
+[src/platforms/android/**/symbols/*.kt]
+ktlint_standard_filename = disabled
+ktlint_standard_backing-property-naming = disabled
+
+[*.swift]
+indent_style = space
+indent_size = 4
+tab_width = 4
+max_line_length = off
+
+[*.cs]
+indent_style = space
+indent_size = 4
+tab_width = 4
+max_line_length = 120
+dotnet_diagnostic.CA1034.severity = none
+dotnet_diagnostic.CA1003.severity = none
+dotnet_diagnostic.CA1716.severity = none
+dotnet_diagnostic.CA1031.severity = suggestion
+dotnet_diagnostic.CA2007.severity = none
+dotnet_diagnostic.CA1849.severity = suggestion
+dotnet_diagnostic.CA1063.severity = none
+dotnet_diagnostic.CA1816.severity = none
+dotnet_diagnostic.CA1068.severity = suggestion
+
+[*.{js,jsx,ts,tsx,astro,vue,svelte}]
+indent_style = tab
+indent_size = 2
+tab_width = 2
+max_line_length = 80
+
+[*.{json,jsonc}]
+indent_style = space
+indent_size = 2
+tab_width = 2
+max_line_length = off
+
+[*.css]
+indent_style = space
+indent_size = 2
+tab_width = 2
+max_line_length = 80
+
+[*.{html,htm}]
+indent_style = space
+indent_size = 2
+tab_width = 2
+max_line_length = 120
+
+[*.{yml,yaml,toml}]
+indent_style = space
+indent_size = 2
+tab_width = 2
+max_line_length = 100
+
+[*.py]
+indent_style = space
+indent_size = 4
+tab_width = 4
+max_line_length = 79
+
+[*.rs]
+indent_style = space
+indent_size = 4
+tab_width = 4
+max_line_length = 100
+
+[*.{sh,bash}]
+indent_style = space
+indent_size = 2
+tab_width = 2
+max_line_length = 80
+
+[*.{tex,texi}]
+indent_style = space
+indent_size = 2
+tab_width = 2
+
+[*.md]
+trim_trailing_whitespace = false
+max_line_length = off
+
+[*.patch]
+trim_trailing_whitespace = false
+max_line_length = off
