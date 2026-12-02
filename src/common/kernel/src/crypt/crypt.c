@@ -8,7 +8,7 @@
 
 #if defined(__APPLE__) || defined(_MSC_VER)
 #define KERNEL_CLEAR_PRIMITIVE 1
-#elif defined(__ANDROID__) || (defined(__linux__) && !defined(__OHOS__)) ||    \
+#elif (defined(__linux__) && !defined(__ANDROID__) && !defined(__OHOS__)) ||   \
 	defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || \
 	defined(__DragonFly__)
 #define KERNEL_CLEAR_PRIMITIVE 2
