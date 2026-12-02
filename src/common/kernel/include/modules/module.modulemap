@@ -1,0 +1,4 @@
+module kernel {
+    header "../kernel.h"
+    export *
+}
