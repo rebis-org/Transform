@@ -360,3 +360,13 @@ MacroBlockBegin: ''
 MacroBlockEnd: ''
 CommentPragmas: '^ IWYU pragma:'
 ...
+
+---
+Language: ObjC
+BasedOnStyle: LLVM
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 120
+ObjCBlockIndentWidth: 4
+AllowShortFunctionsOnASingleLine: None
