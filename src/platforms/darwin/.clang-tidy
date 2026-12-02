@@ -1,0 +1,7 @@
+---
+InheritParentConfig: true
+
+HeaderFilterRegex: '(.*/)?src/platforms/darwin/(Sources|Tests)/.*'
+
+Checks: >
+  -readability-identifier-naming,
