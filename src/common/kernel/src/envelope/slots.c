@@ -1,0 +1,68 @@
+#include "envelope.h"
+
+static const struct envelope_slot_traits envelope_slot_traits[] = {
+	[KERNEL_ENVELOPE_SCALAR] = { .repr = KERNEL_REPR_SCALAR_WORDS,
+				     .cardinality = KERNEL_CARD_SINGLETON,
+				     .scope = ENVELOPE_SCOPE_TOP,
+				     .kind = KERNEL_KIND_SCALAR,
+				     .request = true },
+	[KERNEL_ENVELOPE_BYTES] = { .repr = KERNEL_REPR_BYTES,
+				    .cardinality = KERNEL_CARD_SINGLETON,
+				    .scope = ENVELOPE_SCOPE_TOP,
+				    .kind = KERNEL_KIND_BYTES,
+				    .request = true },
+	[KERNEL_ENVELOPE_VOLUME] = { .repr = KERNEL_REPR_BYTES,
+				     .cardinality = KERNEL_CARD_REPEATED,
+				     .scope = ENVELOPE_SCOPE_TOP,
+				     .kind = KERNEL_KIND_BYTES,
+				     .request = true },
+	[KERNEL_ENVELOPE_ENTRY_BEGIN] = { .repr = KERNEL_REPR_NONE,
+					  .cardinality = KERNEL_CARD_SINGLETON,
+					  .scope = ENVELOPE_SCOPE_BOUNDARY,
+					  .kind = ENVELOPE_META_ANY,
+					  .request = false },
+	[KERNEL_ENVELOPE_ENTRY_SCALAR] = { .repr = KERNEL_REPR_SCALAR_WORDS,
+					   .cardinality = KERNEL_CARD_SINGLETON,
+					   .scope = ENVELOPE_SCOPE_ENTRY,
+					   .kind = KERNEL_KIND_SCALAR,
+					   .request = true },
+	[KERNEL_ENVELOPE_ENTRY_BYTES] = { .repr = KERNEL_REPR_BYTES,
+					  .cardinality = KERNEL_CARD_SINGLETON,
+					  .scope = ENVELOPE_SCOPE_ENTRY,
+					  .kind = KERNEL_KIND_BYTES,
+					  .request = true },
+	[KERNEL_ENVELOPE_ENTRY_END] = { .repr = KERNEL_REPR_NONE,
+					.cardinality = KERNEL_CARD_SINGLETON,
+					.scope = ENVELOPE_SCOPE_BOUNDARY,
+					.kind = ENVELOPE_META_ANY,
+					.request = false },
+	[KERNEL_ENVELOPE_MARKER] = { .repr = KERNEL_REPR_NODE_CHAIN,
+				     .cardinality = KERNEL_CARD_SINGLETON,
+				     .scope = ENVELOPE_SCOPE_TOP,
+				     .kind = KERNEL_KIND_ENTRY,
+				     .request = true },
+	[KERNEL_ENVELOPE_OUT_SCALAR] = { .repr = KERNEL_REPR_SCALAR_WORDS,
+					 .cardinality = KERNEL_CARD_SINGLETON,
+					 .scope = ENVELOPE_SCOPE_TOP,
+					 .kind = KERNEL_KIND_SCALAR,
+					 .request = false },
+	[KERNEL_ENVELOPE_OUT_BYTES] = { .repr = KERNEL_REPR_BYTES,
+					.cardinality = KERNEL_CARD_SINGLETON,
+					.scope = ENVELOPE_SCOPE_TOP,
+					.kind = KERNEL_KIND_BYTES,
+					.request = false },
+	[KERNEL_ENVELOPE_OUT_VOLUME] = { .repr = KERNEL_REPR_BYTES,
+					 .cardinality = KERNEL_CARD_REPEATED,
+					 .scope = ENVELOPE_SCOPE_TOP,
+					 .kind = KERNEL_KIND_BYTES,
+					 .request = false },
+};
+_Static_assert(kcount(envelope_slot_traits) == KERNEL_ENVELOPE_SLOT_COUNT,
+	       "every slot op MUST carry its traits");
+
+const struct envelope_slot_traits *envelope_traits(kernel_env_slot_op op)
+{
+	return (unsigned)op < (unsigned)KERNEL_ENVELOPE_SLOT_COUNT ?
+		       &envelope_slot_traits[op] :
+		       nullptr;
+}

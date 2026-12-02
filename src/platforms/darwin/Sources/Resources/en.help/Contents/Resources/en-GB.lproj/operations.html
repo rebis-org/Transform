@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8">
+    <meta name="AppleTitle" content="Operations">
+    <meta name="robots" content="anchors">
+    <title>Operations: Transform Help</title>
+
+    <style>
+        body { font-family: -apple-system, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.6; color: #1c1c1e; }
+        h1 { font-size: 1.55rem; border-bottom: 1px solid rgba(127,127,127,0.35); padding-bottom: 0.4rem; }
+        h2 { font-size: 1.12rem; margin-top: 1.9rem; }
+        h3 { font-size: 1rem; margin-top: 1.2rem; }
+        p, li { font-size: 0.93rem; }
+        code { font-size: 0.86rem; font-family: ui-monospace, Menlo, monospace; background: rgba(127,127,127,0.12); padding: 0 0.25em; border-radius: 4px; }
+        table { border-collapse: collapse; width: 100%; font-size: 0.88rem; margin: 0.6rem 0; }
+        th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid rgba(127,127,127,0.25); vertical-align: top; }
+        th { font-weight: 600; }
+        a { color: inherit; text-decoration: none; }
+        a:hover { text-decoration: underline; text-underline-offset: 3px; }
+        nav ol.toc { padding-left: 1.4rem; }
+        nav ol.toc li { margin: 0.3rem 0; font-weight: 500; }
+        .note { font-size: 0.85rem; color: #6e6e73; }
+    </style>
+
+</head>
+<body>
+<a name="operations"></a>
+
+<h1>Operations</h1><h2>Sheet</h2><table>
+<tr><th>Field</th><th><b>Rule</b></th></tr>
+<tr><td>Source files</td><td>Archive accepts multiple sources; other operations do not.</td></tr>
+<tr><td>Destination or Unarchive to</td><td>The capacity gauge turns yellow at 80 percent disk use and red at 95 percent or more.</td></tr>
+<tr><td>Format or codec</td><td>Archive and Compress offer a picker; Unarchive shows the detected result; Decompress shows the read-only detected codec.</td></tr>
+<tr><td><b>Rules</b></td><td>"Inherited from Settings" counts stored <b>rules</b>; "Additional rules for this run" applies to this run only.</td></tr>
+<tr><td>Password parameters</td><td>Set a password, a KDF round limit, and a password lifetime. ZIP supports ZipCrypto and AES-128/192/256; 7z and RAR5 support AES-256. A blank password creates an unencrypted archive; the password is not stored in a <b>Prefab</b> or <b>Preset</b>.</td></tr>
+<tr><td>Safety limit</td><td>Archive, Unarchive, and Decompress cap the output size: no limit, 100 MB, 1 GB, 4 GB, or a custom byte count.</td></tr>
+<tr><td>Configuration</td><td><b>Prefab</b>; <b>Preset</b>.</td></tr>
+<tr><td>Run</td><td>Closing the sheet does not stop the task. A paused task waits; a canceled task can run again.</td></tr>
+</table><p>The sheet reopens with the choice made when it closed; a configuration marked "Make Default" takes precedence.</p><h3>Other</h3><ul><li><p>Zstd. "Train dictionary from corpus" trains before the first write and keeps the whole corpus in memory. Training learns repeated strings; the dictionary applies to this run, and the corpus should divide evenly by the sample size.</p></li><li><p>TAR. When unarchiving, "Inherit quarantine attribute" and "Skip entries that need the password" are available. Backslash, empty directory, and <strong>mode</strong> handling during archiving are decided by the <strong>Prefab</strong>.</p></li><li><p>Decoding. "Decode window", the Zstd dictionary file, PPMd unpacked size, Delta distance, BCJ filters, and Start offset are decided by the selected method.</p></li></ul><h2>Layout</h2><p>When an archive holds a top-level folder, unarchiving writes into the destination; otherwise, entries land in a folder named after the archive. "Strip path components" (0 to 64) removes that many leading components from each path before writing, so 1 removes the archive's top-level folder and 2 removes the folder below it.</p><p>Name conflicts follow the "Duplicate names" choice in the unarchive <strong>Prefab</strong>: append a counter (<code>name 2</code>, <code>name 3</code>, ...) or replace the existing folder. Unarchived files and folders receive the <strong>Prefab</strong>'s "File Mode" and "Directory Mode".</p><p>When an archive declares one path as both a file and a directory, the directory keeps the path and the file is written to a sibling name with a <code>(conflict N)</code> suffix.</p><h2>Symbolic links</h2><p>Archiving follows the symbolic link policy of the unarchive <strong>Prefab</strong>: "Reject" stops at the link; "Skip" omits the link; "Archive as File" stores the file the link points to.</p><p>"Package descendants" decides whether archiving descends into packages and bundles.</p><h2>Encryption</h2><p>ZIP, 7z, and RAR accept passwords. 7z can encode headers as plain, compressed, or encrypted; RAR supports encrypted headers.</p><p>Passwords are stored in the platform keychain under the class set in "Settings &gt; General &gt; Tasks".</p><h2>Atomicity</h2><p>Output is staged beside the destination and committed with an atomic rename. Inheritance of quarantine metadata is limited by the sandbox.</p><h2>Checksums</h2><p>The Check command reads one file and reports a digest.</p><table>
+<tr><th>Row</th><th>Length</th></tr>
+<tr><td>CRC32</td><td>4 bytes</td></tr>
+<tr><td>XXH64</td><td>8 bytes</td></tr>
+<tr><td>SHA-256</td><td>32 bytes</td></tr>
+<tr><td>HMAC-SHA-256</td><td>32 bytes</td></tr>
+</table><p>The HMAC key is not stored. When you paste a value into "Reference Checksum", the sheet selects the algorithm from the digest length and compares the value. It accepts hexadecimal values, an <code>0x</code> prefix, <code>sha256sum</code> lines, and BSD <code>SHA256 (file) = value</code> lines.</p><h2>Tasks</h2><p>A task card shows the title, start time, progress, throughput, and estimated time remaining.</p><p>Start time: a clock time for today; a date and time for other days.</p><p>"Settings &gt; General &gt; Tasks" decides whether cancellation asks for confirmation and whether unfinished tasks resume at launch. Completion and Completed with Warnings are passive notifications; failure is active because it needs the reader's attention.</p><h2>Throughput chart</h2><p>The HUD chart draws each segment's peak over the sampling window; an average flattens pauses, and a drop in the cumulative count marks a reset.</p><p>Chart resolution is set in "Settings &gt; General &gt; Progress".</p>
+
+</body>
+</html>

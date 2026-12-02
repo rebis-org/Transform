@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-Hans-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="AppleTitle" content="浏览、搜索与视图选项">
+    <meta name="robots" content="anchors">
+    <title>浏览、搜索与视图选项：Transform 帮助</title>
+
+    <style>
+        body { font-family: -apple-system, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.6; color: #1c1c1e; }
+        h1 { font-size: 1.55rem; border-bottom: 1px solid rgba(127,127,127,0.35); padding-bottom: 0.4rem; }
+        h2 { font-size: 1.12rem; margin-top: 1.9rem; }
+        h3 { font-size: 1rem; margin-top: 1.2rem; }
+        p, li { font-size: 0.93rem; }
+        code { font-size: 0.86rem; font-family: ui-monospace, Menlo, monospace; background: rgba(127,127,127,0.12); padding: 0 0.25em; border-radius: 4px; }
+        table { border-collapse: collapse; width: 100%; font-size: 0.88rem; margin: 0.6rem 0; }
+        th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid rgba(127,127,127,0.25); vertical-align: top; }
+        th { font-weight: 600; }
+        a { color: inherit; text-decoration: none; }
+        a:hover { text-decoration: underline; text-underline-offset: 3px; }
+        nav ol.toc { padding-left: 1.4rem; }
+        nav ol.toc li { margin: 0.3rem 0; font-weight: 500; }
+        .note { font-size: 0.85rem; color: #6e6e73; }
+    </style>
+
+</head>
+<body>
+<a name="browsing"></a>
+
+<h1>浏览、搜索与视图选项</h1><h2>搜索</h2><table>
+<tr><th>位置</th><th>查询范围</th><th>命中</th></tr>
+<tr><td><b>浏览</b>的搜索框</td><td>当前归档的列表</td><td>匹配器为每条<b>列出</b>的条目评分，保留达到下限的行。</td></tr>
+<tr><td>工作台的搜索卡片</td><td>你至少浏览一次的归档</td><td>条目索引决定行的命中；相关程度决定行的次序。</td></tr>
+<tr><td>聚焦的搜索框</td><td>菜单命令、最近归档、当前归档的条目</td><td>一个匹配器评分；范围选择收窄被评分的集合。</td></tr>
+<tr><td>设置的搜索框</td><td>当前范围与当前构建显示的面板行</td><td>匹配作用的行。</td></tr>
+<tr><td>帮助的搜索框</td><td>手册</td><td>手册的索引。</td></tr>
+</table><h3>浏览的搜索框</h3><p>“视图选项 &gt; 搜索匹配方式”决定输入如何被读取：</p><ul><li><p>“自动”：根据 UTF-8 计算不足四个字节时，精确匹配；否则，容错匹配。</p></li><li><p>“包含”：要求条目含有连续文字。</p></li><li><p>“模糊”：词首与大写字母分界得分更高，因此，可以排列分散的命中。</p></li></ul><p>评分根据去重之后的名称计算，并根据查询与列表版本缓存；名称达到 256 个时，并行评分，并根据次序合并。</p><h3>搜索卡片</h3><p>每次<strong>列出</strong>在一个事务替换该归档的索引行。卡片搜索至少<strong>浏览</strong>过一次的归档。卡片请求至多 100 行命中，索引根据归档、路径返回；卡片显示其中得分最高的 50 行。“视图选项 &gt; 条目搜索范围”在已经索引归档与最近归档之间选择；点击命中项<strong>浏览</strong>其归档。</p><p>归档从磁盘消失时，其命中在应用结果上限之前被丢弃。归档内容改变时，行保留到下一次<strong>列出</strong>。</p><p>查询在关键词之外接受过滤器：</p><ul><li><p><code>ext:png;jpg</code> 保留扩展名；<code>type:image</code> 保留类别（image、audio、movie、text、doc、code、archive、spreadsheet、presentation、pdf、app、font）；<code>file:</code> 与 <code>folder:</code> 保留类型。</p></li><li><p><code>size:&gt;1m</code>、<code>size:1m..10m</code> 或 <code>size:large</code> 保留大小区间。单位接受 <code>b</code>、<code>k</code>、<code>kb</code>、<code>kib</code>、<code>m</code>、<code>mb</code>、<code>mib</code>、<code>g</code>、<code>gb</code>、<code>gib</code>、<code>t</code> 与 <code>p</code>；裸数字表示“不小于”。</p></li><li><p><code>dm:today</code> 或 <code>dm:2024-01-01..2024-03-31</code> 保留日期区间；接受某日、比较，以及 <code>yesterday</code>、<code>thisweek</code>、<code>lastweek</code>、<code>thismonth</code>、<code>lastmonth</code>、<code>thisyear</code>、<code>lastyear</code>、<code>pastweek</code>、<code>pastmonth</code>、<code>pastyear</code>。</p></li><li><p><code>*</code> 与 <code>?</code> 是词内通配符；引号保持字面：<code>"*.rs"</code> 查找名为 <code>*.rs</code> 的文件，<code>*.rs</code> 查找 Rust 源文件。</p></li><li><p><code>!词</code> 排除，<code>|</code> 取其中之一，括号分组。优先级为 <code>!</code> 最高、<code>|</code> 次之、并列关键词为“与”；例如：<code>foo bar|baz</code> 表示 <code>foo AND (bar OR baz)</code>。</p></li><li><p>容器未声明大小或修改时间时，对应约束为否。例如：<code>!size:&gt;1m</code> 不排除该条目。</p></li></ul><h3>聚焦</h3><p>点按 ⇧⌘P 打开面板。菜单拒绝的命令不出现；最近归档根据最近打开排序；没有打开归档时，面板不显示条目。点按 ⌃1 至 ⌃4 分别搜索全部、命令、最近归档与当前归档；↑ 与 ↓ 移动选中项，回车激活，Esc 关闭。</p><p>命令根据其在菜单中的行为运行；归档行打开该归档；条目行在浏览器中选中该条目，必要时，展开其所在文件夹。</p><h3>相关程度</h3><p>“设置 &gt; 通用 &gt; 相关程度”存放匹配器读取的四个值：</p><ul><li><p>“路径深度”：Ignore、Slight、Moderate 或 Strong。条目在归档根目录以下每深一层失去部分分数；排序不改变索引已经决定的集合。</p></li><li><p>“容错程度”：None、One edit、Two edits 或 Three edits。条目与查询至多可以相差多少个编辑。</p></li><li><p>“匹配程度”：Lenient、Standard 或 Strict。条目需要达到的分数下限。</p></li><li><p>“评分侧重”：Balanced、Contiguous runs、Early hits 或 Word starts。分数的奖励。</p></li></ul><p>一般地，这些值同时决定条目是否出现及其次序；例外地，搜索卡片的索引已经决定条目集合，这些值决定次序。</p><h2>预览</h2><p>“视图选项 &gt; 显示预览”打开尾随窗格；拖动分隔线改变宽度。空格键打开共享的系统预览面板，它悬浮在所有窗口之上；↑ 与 ↓ 移动浏览选择，空格键或 Esc 关闭面板。</p><p>不可以预览文件夹、符号链接、空条目、超过预览大小上限的条目、没有密码的加密条目。</p><h2>键盘快捷键</h2><table>
+<tr><th>可以重映射的命令</th><th>快捷键</th></tr>
+<tr><td>归档</td><td>⇧⌘N</td></tr>
+<tr><td>解档</td><td>⌘E</td></tr>
+<tr><td>压缩</td><td>⇧⌘C</td></tr>
+<tr><td>解压</td><td>⌘D</td></tr>
+<tr><td><b>浏览</b></td><td>⇧⌘B</td></tr>
+<tr><td>装载</td><td>⇧⌘M</td></tr>
+<tr><td>显示</td><td>⌘N</td></tr>
+<tr><td>运行</td><td>⌘R</td></tr>
+<tr><td>取消</td><td>⌘.</td></tr>
+<tr><td>工具栏</td><td>⌘⌥T</td></tr>
+<tr><td>显示隐藏文件</td><td>⇧⌘.</td></tr>
+<tr><td>显示路径栏</td><td>⌘⌥P</td></tr>
+<tr><td>校验</td><td>⇧⌘K</td></tr>
+<tr><td>实时日志</td><td>⇧⌘L</td></tr>
+<tr><td>聚焦</td><td>⇧⌘P</td></tr>
+</table><table>
+<tr><th>不可以重映射的命令</th><th>快捷键</th></tr>
+<tr><td>设置</td><td>⌘,</td></tr>
+<tr><td>视图选项</td><td>⌘J</td></tr>
+<tr><td>预览面板</td><td>空格键</td></tr>
+<tr><td>列表 / 图标 / 列 / 大纲视图</td><td>⌘1 / ⌘2 / ⌘3 / ⌘4</td></tr>
+<tr><td>进入全屏幕</td><td>⌃⌘F</td></tr>
+<tr><td>收起</td><td>⌘M</td></tr>
+</table><p>在“设置 &gt; 快捷键”中重映射。</p><h2>视图选项</h2><p><strong>浏览</strong>归档时打开菜单栏“视图 &gt; 视图选项”（⌘J）。</p><p>步长根据区间跨度除以十六后取整齐数生成；收窄区间不改变点击落点。有界行的默认值、步长与区间：</p><table>
+<tr><th>行</th><th>默认值</th><th>步长</th><th>区间</th></tr>
+<tr><td>图标大小</td><td>64 pt</td><td>8 pt</td><td>32 至 256 pt</td></tr>
+<tr><td>列视图最小列宽</td><td>160 pt</td><td>10 pt</td><td>80 至 600 pt</td></tr>
+<tr><td>大纲每级缩进</td><td>16 pt</td><td>2 pt</td><td>0 至 64 pt</td></tr>
+<tr><td>默认展开深度</td><td>1 层</td><td>1 层</td><td>0 至 64 层</td></tr>
+<tr><td>隐藏项目淡化</td><td>70%</td><td>—</td><td>20% 至 100%</td></tr>
+</table><p>列表视图的列宽：40 至 1,200 pt；默认宽度根据列为名称 280 pt、大小 100 pt、类型 120 pt、修改日期 180 pt、存储大小 120 pt。</p>
+
+</body>
+</html>

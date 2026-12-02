@@ -1,0 +1,16 @@
+[submodule "src/platforms/darwin/Vendor/WasmKit"]
+	path = src/platforms/darwin/Vendor/WasmKit
+	url = https://github.com/swiftwasm/WasmKit.git
+	shallow = true
+[submodule "src/platforms/darwin/Vendor/quickjs"]
+	path = src/platforms/darwin/Vendor/quickjs
+	url = https://github.com/quickjs-ng/quickjs.git
+	shallow = true
+[submodule "src/platforms/darwin/Vendor/KSCrash"]
+	path = src/platforms/darwin/Vendor/KSCrash
+	url = https://github.com/kstenerud/KSCrash.git
+	shallow = true
+[submodule "src/platforms/darwin/Vendor/swift-protobuf"]
+	path = src/platforms/darwin/Vendor/swift-protobuf
+	url = https://github.com/apple/swift-protobuf.git
+	shallow = true

@@ -1,0 +1,49 @@
+# https://github.com/rebis-org/libstd/releases
+
+[stdk]
+version = "0.17.1-49091076366-1"
+provider = "bridge"
+
+[stdk.darwin.onprem]
+url = "https://github.com/rebis-org/libstd/releases/download/0.17.1-49091076366-1/stdk-onprem-darwin-universal-0.17.1-44a9f92c.zip"
+sha256 = "deba983cf9347cb50fa5921993e8964e146f9d029e15c56f801ad59ac492e4e4"
+
+[stdk.darwin.offprem]
+url = "https://github.com/rebis-org/libstd/releases/download/0.17.1-49091076366-1/stdk-offprem-darwin-universal-0.17.1-44a9f92c.zip"
+sha256 = "01254dc593e7a1725056c88a3791e90efe7b68fd20565dfa94f41a51818489c2"
+
+[stdk.darwin.vendor]
+url = "https://github.com/rebis-org/libstd/releases/download/0.17.1-49091076366-1/stdk-vendor-darwin-universal-0.17.1-44a9f92c.zip"
+sha256 = "741a84cd6d1dd796cb53c7c5f6f119f2195c747081cfe51902fd28e0dd6958bc"
+
+[stdk.darwin.system-aarch64]
+url = "https://github.com/rebis-org/libstd/releases/download/0.17.1-49091076366-1/libstd-system-macos-aarch64-0.17.1-44a9f92c.zip"
+sha256 = "0f01f903e0ec51b2aa9ecc05d2cc7d69b3ca027e383f2e7f69ae41912a3b155e"
+
+[stdk.darwin.system-x86_64]
+url = "https://github.com/rebis-org/libstd/releases/download/0.17.1-49091076366-1/libstd-system-macos-x86_64-0.17.1-44a9f92c.zip"
+sha256 = "7a6bf6391b0a75d6d059182456f4aa92d6f607e43ce321cf87ac3274e3ab4fbc"
+
+[stdk.aar]
+url = "https://github.com/rebis-org/libstd/releases/download/0.17.1-49091076366-1/stdk-mergeable-linux-android-universal-0.17.1-44a9f92c.aar"
+sha256 = "b709a7cd38254ae2f96aa716e15368218db16e62522e3f369e67c8446cdf79c5"
+
+[stdk.cjpm]
+url = "https://github.com/rebis-org/libstd/releases/download/0.17.1-49091076366-1/stdk-mergeable-linux-ohos-universal-0.17.1-44a9f92c.zip"
+sha256 = "bddd8fcf355c7dc146a3a6ac289a69ca81ee4ee40a599d2d78fa3ee742fe9660"
+
+[stdk.windows-msvc-x86_64]
+url = "https://github.com/rebis-org/libstd/releases/download/0.17.1-49091076366-1/libstd-mergeable-windows-msvc-x86_64-0.17.1-44a9f92c.zip"
+sha256 = "bd9d9d3fc84f4fd361067bb48aef1a699f459417058673a8074e623487765a11"
+
+[stdk.windows-msvc-aarch64]
+url = "https://github.com/rebis-org/libstd/releases/download/0.17.1-49091076366-1/libstd-mergeable-windows-msvc-aarch64-0.17.1-44a9f92c.zip"
+sha256 = "2ae97f80514a3f201230283b0399dc90addaa7ba84a821bf28c38f92167d65bd"
+
+[stdk.windows-gnu-x86_64]
+url = "https://github.com/rebis-org/libstd/releases/download/0.17.1-49091076366-1/libstd-mergeable-windows-gnu-x86_64-0.17.1-44a9f92c.zip"
+sha256 = "db5d4ae5956fce767f026b2fd19036dd4ea02004b0c378b3be4d3a95ebd900f7"
+
+[stdk.windows-gnu-aarch64]
+url = "https://github.com/rebis-org/libstd/releases/download/0.17.1-49091076366-1/libstd-mergeable-windows-gnu-aarch64-0.17.1-44a9f92c.zip"
+sha256 = "5b2dde251f6c959cd9f7fe483ce9b0fec3c0514ae3b80c915bd77b4ebd5fb191"

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+  <dict>
+    <key>automation</key>
+    <string>automation.html</string>
+    <key>browsing</key>
+    <string>browsing.html</string>
+    <key>formats</key>
+    <string>formats.html</string>
+    <key>glossary</key>
+    <string>glossary.html</string>
+    <key>index</key>
+    <string>index.html</string>
+    <key>mods</key>
+    <string>mods.html</string>
+    <key>operations</key>
+    <string>operations.html</string>
+    <key>settings</key>
+    <string>settings.html</string>
+    <key>troubleshooting</key>
+    <string>troubleshooting.html</string>
+  </dict>
+</plist>

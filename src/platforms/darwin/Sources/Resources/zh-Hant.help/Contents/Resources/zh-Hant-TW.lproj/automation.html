@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+    <meta charset="utf-8">
+    <meta name="AppleTitle" content="自動化">
+    <meta name="robots" content="anchors">
+    <title>自動化：Transform 說明</title>
+
+    <style>
+        body { font-family: -apple-system, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.6; color: #1c1c1e; }
+        h1 { font-size: 1.55rem; border-bottom: 1px solid rgba(127,127,127,0.35); padding-bottom: 0.4rem; }
+        h2 { font-size: 1.12rem; margin-top: 1.9rem; }
+        h3 { font-size: 1rem; margin-top: 1.2rem; }
+        p, li { font-size: 0.93rem; }
+        code { font-size: 0.86rem; font-family: ui-monospace, Menlo, monospace; background: rgba(127,127,127,0.12); padding: 0 0.25em; border-radius: 4px; }
+        table { border-collapse: collapse; width: 100%; font-size: 0.88rem; margin: 0.6rem 0; }
+        th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid rgba(127,127,127,0.25); vertical-align: top; }
+        th { font-weight: 600; }
+        a { color: inherit; text-decoration: none; }
+        a:hover { text-decoration: underline; text-underline-offset: 3px; }
+        nav ol.toc { padding-left: 1.4rem; }
+        nav ol.toc li { margin: 0.3rem 0; font-weight: 500; }
+        .note { font-size: 0.85rem; color: #6e6e73; }
+    </style>
+
+</head>
+<body>
+<a name="automation"></a>
+
+<h1>自動化</h1><h2>輸入與輸出</h2><p>一次請求輸入若干檔案，並輸入一個資料夾。沒有輸入資料夾時，輸出寫入第一個輸入旁邊。</p><h2>快捷指令與 AppleScript</h2><p>快捷指令編輯器提供“歸檔”、“解檔”、“壓縮”、“解壓”動作。每個動作接收檔案並返回生成的檔案。動作需要執行時的程序。</p><p>AppleScript 字典名為 <code>Transform</code>。每個命令接收一組檔案、<code>to</code> 資料夾，返回一組檔案。</p><pre><code class="language-applescript">tell application "Transform"
+  set made to archive {POSIX file "/Users/me/Photos"} to POSIX file "/Users/me/Desktop"
+end tell</code></pre><p>可以省略 <code>to</code>。可以信任非空結果。</p><h2>相關入口</h2><p>參見，<a href="operations.html">操作</a>。</p>
+
+</body>
+</html>

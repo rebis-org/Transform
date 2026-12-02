@@ -1,0 +1,33 @@
+{
+  "upcoming": [
+    "ExistentialAny",
+    "InferIsolatedConformances",
+    "NonisolatedNonsendingByDefault",
+    "ImmutableWeakCaptures",
+    "MemberImportVisibility",
+    "InternalImportsByDefault"
+  ],
+  "experimental": [
+    "AccessLevelOnImport",
+    "AssumeResilientCxxTypes",
+    "CheckImplementationOnly",
+    "ClosureBodyMacro",
+    "ClosureIsolation",
+    "ConcurrencySyntaxSugar",
+    "ConsumeSelfInDeinit",
+    "CustomAvailability",
+    "ImportCxxMembersLazily",
+    "LifetimeDependence",
+    "Lifetimes",
+    "MoveOnlyClasses",
+    "MoveOnlyEnumDeinits",
+    "MoveOnlyPartialReinitialization",
+    "MoveOnlyTuples",
+    "NoImplicitCopy",
+    "OpaqueTypeErasure",
+    "StandaloneSwiftAvailability",
+    "StrictAccessControl",
+    "SwiftRuntimeAvailability",
+    "TypedAllocation"
+  ]
+}

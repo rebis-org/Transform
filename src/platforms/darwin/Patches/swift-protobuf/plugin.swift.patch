@@ -1,0 +1,13 @@
+diff --git a/Plugins/SwiftProtobufPlugin/plugin.swift b/Plugins/SwiftProtobufPlugin/plugin.swift
+index 8bcabcb..ebdd74f 100644
+--- a/Plugins/SwiftProtobufPlugin/plugin.swift
++++ b/Plugins/SwiftProtobufPlugin/plugin.swift
+@@ -139,7 +139,7 @@ struct SwiftProtobufPlugin {
+         var invocations: [Invocation]
+     }
+ 
+-    static let configurationFileName = "swift-protobuf-config.json"
++    static let configurationFileName = "protobuf.json"
+ 
+     /// Create build commands for the given arguments
+     /// - Parameters:

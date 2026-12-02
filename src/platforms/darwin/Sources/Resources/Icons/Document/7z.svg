@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Derived from Tabler "file-type-zip" (MIT license). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <g transform="translate(92,92) scale(35)" fill="none" stroke="#000000" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#FFFFFF" stroke="none" d="M5 12l0 -7a2 2 0 0 1 2 -2l7 0l5 5l0 4l-14 0Z"/>
+  <path d="M14 3l0 4a1 1 0 0 0 1 1l4 0M5 12l0 -7a2 2 0 0 1 2 -2l7 0l5 5l0 4"/>
+  <g transform="translate(8.023649,19.932432) scale(0.006757,-0.006757)" fill="#000000" stroke="none">
+    <path d="M415 603Q417 608 418 612.5Q419 617 419 621Q419 631 412 635.5Q405 640 390 640L107 640Q84 640 73 651Q62 662 62 685Q62 708 73 719Q84 730 107 730L454 730Q490 730 508 712.5Q526 695 526 662Q526 650 524 640.5Q522 631 519 623L280 20Q274 5 262 -2.5Q250 -10 230 -10Q209 -10 198 -2.5Q187 5 187 21Q187 27 189 35Q191 43 194 51Z" transform="translate(0,0)"/>
+    <path d="M153 0Q119 0 102 17Q85 34 85 68Q85 79 87.5 89Q90 99 96 109L391 618Q397 629 394.5 634.5Q392 640 379 640L135 640Q115 640 102.5 652.5Q90 665 90 685Q90 705 102.5 717.5Q115 730 135 730L437 730Q471 730 488 713.5Q505 697 505 663Q505 652 502.5 641.5Q500 631 494 621L199 112Q193 101 195.5 95.5Q198 90 211 90L470 90Q490 90 502.5 77.5Q515 65 515 45Q515 25 502.5 12.5Q490 0 470 0Z" transform="translate(600,0)"/>
+  </g>
+  </g>
+</svg>

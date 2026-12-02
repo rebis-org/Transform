@@ -1,0 +1,4 @@
+module CSubstrate {
+    header "Atomic.h"
+    export *
+}

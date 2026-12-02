@@ -1,0 +1,5 @@
+module Library {
+    header "stdk.h"
+    header "bridge.h"
+    export *
+}

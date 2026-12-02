@@ -1,0 +1,233 @@
+syntax = "proto3";
+
+package rebis.diagnostics;
+
+option swift_prefix = "";
+
+import "google/protobuf/timestamp.proto";
+
+message ProcessIdentity {
+  string bundle_id = 1;
+  string name = 2;
+  string version = 3;
+  string build_version = 4;
+  optional string os_version = 5;
+  optional int32 pid = 6;
+}
+
+message SourcePosition {
+  optional string file = 1;
+  optional string function = 2;
+  optional uint32 line = 3;
+}
+
+message LogFieldValue {
+  oneof value {
+    string text = 1;
+    sint64 integer = 2;
+    double real = 3;
+    bool flag = 4;
+  }
+}
+
+message LogEvent {
+  enum Level {
+    unspecified = 0;
+    trace = 1;
+    debug = 2;
+    info = 3;
+    notice = 4;
+    warning = 5;
+    error = 6;
+    fault = 7;
+  }
+
+  google.protobuf.Timestamp at = 1;
+  string category = 2;
+  optional string name = 3;
+  Level level = 4;
+  string message = 5;
+  map<string, LogFieldValue> fields = 6;
+  optional string span = 7;
+  optional SourcePosition source = 8;
+}
+
+message LogRecord {
+  string subsystem = 1;
+  string process = 2;
+  int32 pid = 3;
+  LogEvent event = 4;
+}
+
+message OpenSpan {
+  string id = 1;
+  string name = 2;
+  google.protobuf.Timestamp at = 3;
+}
+
+message DiagnosticTail {
+  repeated LogEvent records = 1;
+  repeated OpenSpan open_spans = 2;
+}
+
+message FailureEvidence {
+  message Exception {
+    string type = 1;
+    string name = 2;
+    optional string reason = 3;
+  }
+
+  message Thread {
+    bool triggered = 1;
+    optional string name = 2;
+    repeated Frame frames = 3;
+  }
+
+  message Frame {
+    string symbol = 1;
+    optional string file = 2;
+    optional int32 line = 3;
+    optional uint64 offset = 4;
+  }
+
+  message Image {
+    optional string uuid = 1;
+    string path = 2;
+    optional uint64 base_address = 3;
+    optional uint64 size = 4;
+  }
+
+  Exception exception = 1;
+  repeated Thread threads = 2;
+  DiagnosticTail tail = 3;
+  optional string attribution = 4;
+  repeated Image images = 5;
+  optional string diagnosis = 6;
+}
+
+message PendingFailure {
+  uint32 schema_version = 1;
+  string source = 2;
+  ProcessIdentity process = 3;
+  google.protobuf.Timestamp captured_at = 4;
+  FailureEvidence failure = 5;
+}
+
+message MemoryUse {
+  uint64 footprint_bytes = 1;
+  uint64 headroom_bytes = 2;
+}
+
+enum MemoryState {
+  MEMORY_STATE_UNSPECIFIED = 0;
+  MEMORY_STATE_NORMAL = 1;
+  MEMORY_STATE_ARMED = 2;
+  MEMORY_STATE_TRIGGERED = 3;
+}
+
+message MemoryTimelineRow {
+  google.protobuf.Timestamp at = 1;
+  MemoryUse use = 2;
+  MemoryState state = 3;
+}
+
+message MemoryEventRecord {
+  message Start {}
+
+  message Reset {}
+
+  message Clean {}
+
+  message Transition {
+    MemoryState state = 1;
+    MemoryUse use = 2;
+  }
+
+  message Pressure {
+    enum Level {
+      unspecified = 0;
+      warning = 1;
+      critical = 2;
+    }
+
+    Level level = 1;
+    MemoryUse use = 2;
+  }
+
+  google.protobuf.Timestamp at = 1;
+  oneof event {
+    Start start = 2;
+    Pressure pressure = 3;
+    Transition trigger = 4;
+    Reset reset = 5;
+    Transition snapshot = 6;
+    Clean clean = 7;
+  }
+}
+
+enum MemoryRole {
+  MEMORY_ROLE_UNSPECIFIED = 0;
+  MEMORY_ROLE_APPLICATION = 1;
+  MEMORY_ROLE_EXTENSION = 2;
+}
+
+enum MemoryCause {
+  MEMORY_CAUSE_UNSPECIFIED = 0;
+  MEMORY_CAUSE_PRESSURE = 1;
+  MEMORY_CAUSE_TRIGGER = 2;
+  MEMORY_CAUSE_UNCLEAN = 3;
+}
+
+message MemoryEvidence {
+  MemoryRole role = 1;
+  google.protobuf.Timestamp started_at = 2;
+  optional google.protobuf.Timestamp ended_at = 3;
+  optional MemoryCause cause = 4;
+  optional string attribution = 5;
+  optional string source_process = 6;
+  uint64 peak_footprint_bytes = 7;
+  uint64 minimum_headroom_bytes = 8;
+  uint32 sample_count = 9;
+}
+
+message MemoryDraft {
+  uint32 schema_version = 1;
+  ProcessIdentity process = 2;
+  MemoryRole role = 3;
+  google.protobuf.Timestamp started_at = 4;
+}
+
+message MemoryContext {
+  map<string, int64> counters = 1;
+}
+
+message MetricEvidence {
+  bytes payload_json = 1;
+}
+
+enum ReportKind {
+  REPORT_KIND_UNSPECIFIED = 0;
+  REPORT_KIND_CRASH = 1;
+  REPORT_KIND_HANG = 2;
+  REPORT_KIND_TERMINATION = 3;
+  REPORT_KIND_MEMORY = 4;
+  REPORT_KIND_METRIC = 5;
+  REPORT_KIND_NOTE = 6;
+}
+
+message ReportDocument {
+  uint32 schema_version = 1;
+  ReportKind kind = 2;
+  google.protobuf.Timestamp captured_at = 3;
+  ProcessIdentity process = 4;
+  string source = 5;
+  string summary = 6;
+}
+
+message ReportBody {
+  oneof body {
+    FailureEvidence failure = 1;
+    MemoryEvidence memory = 2;
+    MetricEvidence metric = 3;
+  }
+}
