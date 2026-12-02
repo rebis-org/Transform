@@ -7,7 +7,7 @@ indent_style = space
 indent_size = 2
 tab_width = 2
 
-[*.{c,h,cc,cpp,cxx,c++,hpp,hxx,hh,inc}]
+[*.{c,h}]
 indent_style = tab
 indent_size = 8
 tab_width = 8
@@ -72,7 +72,7 @@ dotnet_diagnostic.CA1063.severity = none
 dotnet_diagnostic.CA1816.severity = none
 dotnet_diagnostic.CA1068.severity = suggestion
 
-[*.{js,jsx,ts,tsx,astro,vue,svelte}]
+[*.{js}]
 indent_style = tab
 indent_size = 2
 tab_width = 2
@@ -84,46 +84,11 @@ indent_size = 2
 tab_width = 2
 max_line_length = off
 
-[*.css]
-indent_style = space
-indent_size = 2
-tab_width = 2
-max_line_length = 80
-
-[*.{html,htm}]
-indent_style = space
-indent_size = 2
-tab_width = 2
-max_line_length = 120
-
 [*.{yml,yaml,toml}]
 indent_style = space
 indent_size = 2
 tab_width = 2
 max_line_length = 100
-
-[*.py]
-indent_style = space
-indent_size = 4
-tab_width = 4
-max_line_length = 79
-
-[*.rs]
-indent_style = space
-indent_size = 4
-tab_width = 4
-max_line_length = 100
-
-[*.{sh,bash}]
-indent_style = space
-indent_size = 2
-tab_width = 2
-max_line_length = 80
-
-[*.{tex,texi}]
-indent_style = space
-indent_size = 2
-tab_width = 2
 
 [*.md]
 trim_trailing_whitespace = false

@@ -1,0 +1,257 @@
+// GENERATED from src/common/pipeline/sources/vocabulary/stdk.pkl.
+// Do not edit by hand.
+
+#ifndef KERNEL_VOCAB_TABLES_H
+#define KERNEL_VOCAB_TABLES_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "vocab.h"
+
+struct kernel_vocab_id {
+	const char *name;
+	uint64_t low;
+	uint64_t high;
+};
+
+static const struct kernel_vocab_id kernel_vocab_operations[] = {
+	{ "query", KERNEL_VOCAB_BASE_LOW | 0x101ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x1001ULL },
+	{ "read", KERNEL_VOCAB_BASE_LOW | 0x102ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x1002ULL },
+	{ "write", KERNEL_VOCAB_BASE_LOW | 0x103ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x1003ULL },
+};
+
+static const struct kernel_vocab_id kernel_vocab_nodes[] = {
+	{ "source", KERNEL_VOCAB_BASE_LOW | 0x210ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x2010ULL },
+	{ "sink", KERNEL_VOCAB_BASE_LOW | 0x211ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x2011ULL },
+	{ "profile", KERNEL_VOCAB_BASE_LOW | 0x212ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x2012ULL },
+	{ "targetCommand", KERNEL_VOCAB_BASE_LOW | 0x218ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x2018ULL },
+	{ "planningBound", KERNEL_VOCAB_BASE_LOW | 0x219ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x2019ULL },
+	{ "cryptoProfileParam", KERNEL_VOCAB_BASE_LOW | 0x236ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x2036ULL },
+	{ "parameter", KERNEL_VOCAB_BASE_LOW | 0x240ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x2040ULL },
+};
+
+static const struct kernel_vocab_id kernel_vocab_diagnostics[] = {
+	{ "diagnosticRequiredCapacity", KERNEL_VOCAB_BASE_LOW | 0x200ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x2000ULL },
+	{ "diagnosticAvailableCapacity", KERNEL_VOCAB_BASE_LOW | 0x201ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x2001ULL },
+	{ "diagnosticDownstreamStatus", KERNEL_VOCAB_BASE_LOW | 0x202ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x2002ULL },
+	{ "diagnosticSubject", KERNEL_VOCAB_BASE_LOW | 0x203ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x2003ULL },
+	{ "diagnosticCryptoWrongPassword", KERNEL_VOCAB_BASE_LOW | 0x509ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x5009ULL },
+	{ "diagnosticWorkspaceRequiredCapacity",
+	  KERNEL_VOCAB_BASE_LOW | 0x50dULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x500dULL },
+	{ "diagnosticWorkspaceAvailableCapacity",
+	  KERNEL_VOCAB_BASE_LOW | 0x50eULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x500eULL },
+	{ "diagnosticCryptoKDFLimit", KERNEL_VOCAB_BASE_LOW | 0x50aULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x500aULL },
+	{ "diagnosticCryptoPasswordLifetime", KERNEL_VOCAB_BASE_LOW | 0x50bULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x500bULL },
+	{ "diagnosticCryptoUnsupportedAlgorithm",
+	  KERNEL_VOCAB_BASE_LOW | 0x50cULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x500cULL },
+};
+
+struct kernel_vocab_param_entry {
+	uint16_t id;
+	uint16_t family;
+	uint32_t ordinal;
+	uint8_t kind;
+	uint8_t direction;
+	uint8_t mask;
+};
+
+static const struct kernel_vocab_param_entry kernel_vocab_params[] = {
+	{ 1, KERNEL_FAMILY_ARCHIVE, 1, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 3 },
+	{ 2, KERNEL_FAMILY_ARCHIVE, 3, KERNEL_KIND_BYTES, KERNEL_DIR_IN_OUT,
+	  7 },
+	{ 3, KERNEL_FAMILY_ARCHIVE, 4, KERNEL_KIND_SCALAR, KERNEL_DIR_IN_OUT,
+	  3 },
+	{ 4, KERNEL_FAMILY_ARCHIVE, 5, KERNEL_KIND_ENTRY, KERNEL_DIR_IN, 5 },
+	{ 5, KERNEL_FAMILY_ARCHIVE, 6, KERNEL_KIND_BYTES, KERNEL_DIR_IN, 7 },
+	{ 6, KERNEL_FAMILY_ARCHIVE, 7, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 7, KERNEL_FAMILY_ARCHIVE, 9, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 8, KERNEL_FAMILY_ARCHIVE, 10, KERNEL_KIND_BYTES, KERNEL_DIR_IN, 5 },
+	{ 9, KERNEL_FAMILY_ARCHIVE, 11, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 10, KERNEL_FAMILY_ARCHIVE, 12, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 11, KERNEL_FAMILY_ARCHIVE, 14, KERNEL_KIND_BYTES, KERNEL_DIR_IN, 3 },
+	{ 12, KERNEL_FAMILY_CRYPTO, 2, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 7 },
+	{ 13, KERNEL_FAMILY_CRYPTO, 3, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 7 },
+	{ 14, KERNEL_FAMILY_CRYPTO, 4, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 7 },
+	{ 15, KERNEL_FAMILY_GZIP, 1, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 16, KERNEL_FAMILY_GZIP, 2, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 17, KERNEL_FAMILY_GZIP, 3, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 18, KERNEL_FAMILY_GZIP, 4, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 19, KERNEL_FAMILY_GZIP, 5, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 20, KERNEL_FAMILY_GZIP, 6, KERNEL_KIND_BYTES, KERNEL_DIR_IN, 5 },
+	{ 21, KERNEL_FAMILY_GZIP, 7, KERNEL_KIND_BYTES, KERNEL_DIR_IN, 5 },
+	{ 22, KERNEL_FAMILY_GZIP, 8, KERNEL_KIND_BYTES, KERNEL_DIR_IN, 5 },
+	{ 23, KERNEL_FAMILY_ZSTD, 1, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 24, KERNEL_FAMILY_ZSTD, 2, KERNEL_KIND_BYTES, KERNEL_DIR_IN, 5 },
+	{ 25, KERNEL_FAMILY_ZSTD, 3, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 26, KERNEL_FAMILY_ZSTD, 4, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 27, KERNEL_FAMILY_ZSTD, 5, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 28, KERNEL_FAMILY_ZSTD, 6, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 29, KERNEL_FAMILY_ZSTD, 7, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 30, KERNEL_FAMILY_ZSTD, 8, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 31, KERNEL_FAMILY_ZSTD, 9, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 32, KERNEL_FAMILY_ZSTD, 10, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 33, KERNEL_FAMILY_BZIP2, 1, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 34, KERNEL_FAMILY_LZMA, 1, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 35, KERNEL_FAMILY_LZMA, 2, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 36, KERNEL_FAMILY_LZMA, 3, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 37, KERNEL_FAMILY_LZMA, 4, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 38, KERNEL_FAMILY_LZMA, 5, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 39, KERNEL_FAMILY_XZ, 1, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 40, KERNEL_FAMILY_XZ, 2, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 41, KERNEL_FAMILY_DEFLATE, 1, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 42, KERNEL_FAMILY_DEFLATE, 2, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 43, KERNEL_FAMILY_DEFLATE, 3, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 44, KERNEL_FAMILY_DEFLATE, 4, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 45, KERNEL_FAMILY_DEFLATE, 5, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 46, KERNEL_FAMILY_LZ4, 1, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 47, KERNEL_FAMILY_LZ4, 2, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 48, KERNEL_FAMILY_LZ4, 3, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 49, KERNEL_FAMILY_LZ4, 4, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 50, KERNEL_FAMILY_LZ4, 5, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 51, KERNEL_FAMILY_CRYPTO, 1, KERNEL_KIND_BYTES, KERNEL_DIR_IN, 7 },
+	{ 52, KERNEL_FAMILY_ZSTD, 11, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 53, KERNEL_FAMILY_ZSTD, 12, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 54, KERNEL_FAMILY_XZ, 3, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 55, KERNEL_FAMILY_DEFLATE, 6, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 56, KERNEL_FAMILY_SEEKABLE, 1, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 57, KERNEL_FAMILY_ARCHIVE, 15, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 58, KERNEL_FAMILY_ARCHIVE, 16, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+	{ 59, KERNEL_FAMILY_ARCHIVE, 17, KERNEL_KIND_SCALAR, KERNEL_DIR_IN, 5 },
+};
+
+static const struct kernel_vocab_id kernel_vocab_profiles[] = {
+	{ "testEchoProfile", KERNEL_VOCAB_BASE_LOW | 0x401ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4001ULL },
+	{ "deflateProfile", KERNEL_VOCAB_BASE_LOW | 0x403ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4003ULL },
+	{ "gzipProfile", KERNEL_VOCAB_BASE_LOW | 0x404ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4004ULL },
+	{ "tarProfile", KERNEL_VOCAB_BASE_LOW | 0x405ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4005ULL },
+	{ "zipProfile", KERNEL_VOCAB_BASE_LOW | 0x406ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4006ULL },
+	{ "zstdProfile", KERNEL_VOCAB_BASE_LOW | 0x407ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4007ULL },
+	{ "sevenZipProfile", KERNEL_VOCAB_BASE_LOW | 0x408ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4008ULL },
+	{ "bzip2Profile", KERNEL_VOCAB_BASE_LOW | 0x409ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4009ULL },
+	{ "lzmaProfile", KERNEL_VOCAB_BASE_LOW | 0x40aULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x400aULL },
+	{ "lzmaFileProfile", KERNEL_VOCAB_BASE_LOW | 0x40bULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x400bULL },
+	{ "lzma2Profile", KERNEL_VOCAB_BASE_LOW | 0x40cULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x400cULL },
+	{ "xzProfile", KERNEL_VOCAB_BASE_LOW | 0x40dULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x400dULL },
+	{ "rarProfile", KERNEL_VOCAB_BASE_LOW | 0x40fULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x400fULL },
+	{ "cryptoProfile", KERNEL_VOCAB_BASE_LOW | 0x410ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4010ULL },
+	{ "zlibProfile", KERNEL_VOCAB_BASE_LOW | 0x414ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4014ULL },
+	{ "lz4Profile", KERNEL_VOCAB_BASE_LOW | 0x415ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4015ULL },
+	{ "zstdSeekableProfile", KERNEL_VOCAB_BASE_LOW | 0x416ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4016ULL },
+	{ "zdictProfile", KERNEL_VOCAB_BASE_LOW | 0x417ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4017ULL },
+	{ "bcj2Profile", KERNEL_VOCAB_BASE_LOW | 0x418ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4018ULL },
+	{ "ppmdProfile", KERNEL_VOCAB_BASE_LOW | 0x411ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4011ULL },
+	{ "deltaProfile", KERNEL_VOCAB_BASE_LOW | 0x412ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4012ULL },
+	{ "bcjProfile", KERNEL_VOCAB_BASE_LOW | 0x413ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4013ULL },
+	{ "brotliProfile", 0x6d7ce8468de17c2aULL, 0x922e2115545e6023ULL },
+	{ "lzoProfile", 0x6e6b82f0921b0901ULL, 0xa7a351053e70b901ULL },
+	{ "cpioProfile", 0x6e6b82f08de17c2bULL, 0xa7a351053e6e5006ULL },
+	{ "xarProfile", 0x6e6b82f08de17c2cULL, 0xa7a351053e6e5007ULL },
+	{ "xipProfile", 0x6e6b82f08de17c2eULL, 0xa7a351053e6e5009ULL },
+	{ "wimProfile", 0x6e6b82f08de17c2dULL, 0xa7a351053e6e5008ULL },
+	{ "squashfsProfile", 0x6e6b82f092180601ULL, 0xa7a351053e708601ULL },
+	{ "isoProfile", 0x6e6b82f092190701ULL, 0xa7a351053e709701ULL },
+	{ "dwarfsProfile", 0x6e6b82f0921a0801ULL, 0xa7a351053e70a801ULL },
+	{ "apfsProfile", 0x6636364e3f700e86ULL, 0x5a9fd7a6347b51d3ULL },
+	{ "pkgProfile", 0x6e6b82f08de17c2fULL, 0xa7a351053e6e500aULL },
+	{ "crc32Profile", KERNEL_VOCAB_BASE_LOW | 0x419ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4019ULL },
+	{ "xxh64Profile", KERNEL_VOCAB_BASE_LOW | 0x41cULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x401cULL },
+	{ "sha256Profile", KERNEL_VOCAB_BASE_LOW | 0x41eULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x401eULL },
+	{ "hmacSha256Profile", KERNEL_VOCAB_BASE_LOW | 0x420ULL,
+	  KERNEL_VOCAB_BASE_HIGH | 0x4020ULL },
+};
+
+struct kernel_vocab_session_entry {
+	const char *component;
+	const char *verb;
+};
+
+static const struct kernel_vocab_session_entry kernel_vocab_sessions[] = {
+	/* clang-format off */
+	{ "gzip", "decode" },
+	{ "deflate", "decode" },
+	{ "zlib", "decode" },
+	{ "deflate", "encode" },
+	{ "gzip", "encode" },
+	{ "zlib", "encode" },
+	{ "lz4", "decode" },
+	{ "lz4", "encode" },
+	{ "brotli", "decode" },
+	{ "lz4-legacy", "decode" },
+	{ "tar", "encode" },
+	/* clang-format on */
+};
+
+/* One lookup for every id table, so a consumer never restates the
+   low-word comparison or the stride of the row it reads. */
+static inline const struct kernel_vocab_id *
+kernel_vocab_find(const struct kernel_vocab_id *rows, size_t count,
+		  uint16_t key)
+{
+	for (size_t index = 0; index < count; index++) {
+		if ((rows[index].low & 0xFFFFU) == key) {
+			return &rows[index];
+		}
+	}
+	return NULL;
+}
+
+static inline const struct kernel_vocab_param_entry *
+kernel_vocab_param_find(uint16_t id)
+{
+	const size_t count =
+		sizeof(kernel_vocab_params) / sizeof(kernel_vocab_params[0]);
+
+	for (size_t index = 0; index < count; index++) {
+		if (kernel_vocab_params[index].id == id) {
+			return &kernel_vocab_params[index];
+		}
+	}
+	return NULL;
+}
+#endif /* KERNEL_VOCAB_TABLES_H */
