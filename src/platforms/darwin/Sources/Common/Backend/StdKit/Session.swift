@@ -23,7 +23,7 @@ public enum StdKitSession {
     ) throws -> UInt64 {
         try StdKitABIValidator.ensure()
         return try Logs.withSpan("engine.session.stream", category: .engine) { _ in
-            _ = Emission.sweepResidue(near: destination)
+            _ = Emission.sweep(near: destination)
 
             let staging = Emission.stagingURL(near: destination)
             do {
