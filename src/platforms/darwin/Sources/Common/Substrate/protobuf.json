@@ -1,0 +1,13 @@
+{
+  "invocations": [
+    {
+      "protoPath": "../../../../../common/schema",
+      "protoFiles": [
+        "diagnostics.proto"
+      ],
+      "visibility": "Public",
+      "useAccessLevelOnImports": true,
+      "enumGeneration": "Nonexhaustive"
+    }
+  ]
+}
