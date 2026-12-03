@@ -49,7 +49,7 @@ public final class Log: Sendable {
         var allFields = fields
         var body = messageText.isEmpty ? name : messageText
         if let error {
-            let snapshot = ErrSnapshot(error: error)
+            let snapshot = ErrorSnapshot(error: error)
             allFields.merge(snapshot.facts) { _, new in new }
             body += "\n\(snapshot.chainDescription)"
         }
@@ -184,7 +184,7 @@ public enum StreamItem: Sendable {
     case record(Record)
 }
 
-extension ErrSnapshot {
+extension ErrorSnapshot {
     public var facts: Fields {
         var fields: Fields = [
             "error.type": .text(typeName),

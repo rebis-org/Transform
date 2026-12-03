@@ -9,7 +9,7 @@ public struct PreferenceKeysMacro: MemberMacro {
         conformingTo _: [TypeSyntax],
         in context: some MacroExpansionContext,
     ) throws -> [DeclSyntax] {
-        guard let prefix = try? Arguments(node).string("namePrefix") else {
+        guard let prefix = try? AttributeArguments(node).string("namePrefix") else {
             throw Contract.keysNeedsPrefix
         }
 
@@ -71,7 +71,7 @@ public struct PreferenceDomainMacro: MemberMacro {
         conformingTo _: [TypeSyntax],
         in _: some MacroExpansionContext,
     ) throws -> [DeclSyntax] {
-        let generatesProjection = try Arguments(node).bool("projection")
+        let generatesProjection = try AttributeArguments(node).bool("projection")
         let facts = DeclarationFacts(declaration)
         try facts.requireIdentifiers()
         guard let keyEnum = facts.nestedEnums["Key"] else { throw Contract.domainNeedsKeyEnum }
