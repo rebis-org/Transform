@@ -64,7 +64,7 @@ public enum Format: String, CaseIterable, Codable, Hashable, Sendable {
     private var metadata: Metadata {
         switch self {
         case .zip:
-            Metadata(preferredExtension: "zip", isContainer: true, hasVolumeScheme: true, volumeHeadSuffix: ".001", volumeHeadKeepsExtension: true)
+            Metadata(preferredExtension: "zip", isContainer: true, hasVolumeScheme: true, volumeHeadSuffix: nil, volumeHeadKeepsExtension: false)
 
         case .tar:
             Metadata(preferredExtension: "tar", isContainer: true, hasVolumeScheme: true, volumeHeadSuffix: ".part1", volumeHeadKeepsExtension: true)

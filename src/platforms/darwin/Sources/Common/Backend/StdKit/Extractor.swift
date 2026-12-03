@@ -1318,7 +1318,7 @@ extension StdKitExtractor {
     }
 
     static func prepareDestination(_ destination: URL, quarantine: Quarantine.Mark?) throws -> Bool {
-        _ = Emission.sweepResidue(near: destination)
+        _ = Emission.sweep(near: destination)
         let path = Path(string: destination.fileSystemPath)
         let existed = path.exists()
         _ = try path.makeDirectory(intermediate: true)
