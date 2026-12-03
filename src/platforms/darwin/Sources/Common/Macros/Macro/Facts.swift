@@ -223,7 +223,7 @@ struct TypeShape {
     }
 }
 
-struct Arguments {
+struct AttributeArguments {
     let elements: [LabeledExprSyntax]
 
     init(_ list: LabeledExprListSyntax?) {
@@ -268,12 +268,12 @@ struct Arguments {
 
 struct AttributeFacts {
     let name: String
-    let arguments: Arguments
+    let arguments: AttributeArguments
     let genericArguments: [String]
 
     init(_ node: AttributeSyntax) {
         name = TypeShape.lastSegment(node.attributeName.trimmedDescription)
-        arguments = Arguments(node)
+        arguments = AttributeArguments(node)
         genericArguments = node.attributeName.as(IdentifierTypeSyntax.self)?
             .genericArgumentClause?.arguments.map(\.argument.trimmedDescription) ?? []
     }

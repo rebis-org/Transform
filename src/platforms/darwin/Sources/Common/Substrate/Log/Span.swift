@@ -104,7 +104,7 @@ extension Log {
                 SpanRef.Key.seconds: .real(seconds),
             ]
             if let error {
-                fields.merge(ErrSnapshot(error: error).facts) { _, new in new }
+                fields.merge(ErrorSnapshot(error: error).facts) { _, new in new }
             }
             log.emit(
                 Event(

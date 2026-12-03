@@ -76,7 +76,7 @@ public struct MemberwiseInitMacro: MemberMacro {
         conformingTo _: [TypeSyntax],
         in _: some MacroExpansionContext,
     ) throws -> [DeclSyntax] {
-        let name = try Arguments(node).string("access") ?? "public"
+        let name = try AttributeArguments(node).string("access") ?? "public"
         guard let access = AccessLevel(rawValue: name), access != .open else {
             throw Contract.invalidAccess(name)
         }

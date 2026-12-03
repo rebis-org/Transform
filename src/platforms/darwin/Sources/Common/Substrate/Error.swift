@@ -4,7 +4,7 @@ public func failure(_ verb: String, _ target: String? = nil, because cause: Stri
     "Failed to \(verb)\(target.map { " '\($0)'" } ?? "")\(cause.map { ": \($0)" } ?? "")"
 }
 
-public protocol ErrChain: Error {
+public protocol ErrorChain: Error {
     var underlyingError: any Error? { get }
 }
 
@@ -54,7 +54,7 @@ extension DescribedError {
     }
 }
 
-extension ErrChain {
+extension ErrorChain {
     public var underlyingError: any Error? {
         nil
     }
@@ -62,17 +62,17 @@ extension ErrChain {
 
 extension Error {
     public var underlyingError: any Error? {
-        (self as? any ErrChain)?.underlyingError
+        (self as? any ErrorChain)?.underlyingError
     }
 }
 
-public final class ErrSnapshot: Sendable {
+public final class ErrorSnapshot: Sendable {
     public let typeName: String
     public let caseName: String?
     public let caseDescription: String?
     public let kindName: String
     public let localizedDescription: String
-    public let underlyingError: ErrSnapshot?
+    public let underlyingError: ErrorSnapshot?
 
     public init(error: some Error) {
         let shape = ErrorShape(error)
@@ -86,7 +86,7 @@ public final class ErrSnapshot: Sendable {
     }
 }
 
-extension ErrSnapshot {
+extension ErrorSnapshot {
     public var chainDescription: String {
         snapshots
             .enumerated()
@@ -106,7 +106,7 @@ extension ErrSnapshot {
         snapshots.count
     }
 
-    private var snapshots: [ErrSnapshot] {
+    private var snapshots: [ErrorSnapshot] {
         Array(sequence(first: self, next: \.underlyingError))
     }
 
