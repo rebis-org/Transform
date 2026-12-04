@@ -766,7 +766,7 @@ let modules: [ModuleSpec] = [
     ModuleSpec(
         name: .dx, product: .staticLibrary, identity: "dx",
         sources: ["Sources/Common/Dx/**"],
-        links: [.module(.substrate)],
+        links: [.module(.substrate), .product("Macros")],
         delta: extensionSafe,
     ),
     ModuleSpec(
