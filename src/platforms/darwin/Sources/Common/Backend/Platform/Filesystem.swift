@@ -336,9 +336,3 @@ public enum Cache {
         }
     }
 }
-
-public enum Resilience {
-    public static let crashHeartbeatInterval: TimeInterval = 5.0
-    public static let crashHeartbeatTolerance: TimeInterval = 10.0
-    public static let crashHeartbeatFileName = "heartbeat"
-}
