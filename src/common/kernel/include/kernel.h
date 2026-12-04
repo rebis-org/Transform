@@ -212,6 +212,10 @@ kernel_status kernel_open(kernel_context *context,
 			  const kernel_open_request *request,
 			  kernel_format *out_format);
 
+typedef uint8_t kernel_name_encoding;
+#define KERNEL_NAME_ENCODING_UTF8  0U
+#define KERNEL_NAME_ENCODING_CP437 1U
+
 typedef struct kernel_entry {
 	kernel_slice name;
 	kernel_slice link;
@@ -223,6 +227,7 @@ typedef struct kernel_entry {
 	kernel_entry_kind kind;
 	bool is_encrypted;
 	bool size_known;
+	kernel_name_encoding name_encoding;
 } kernel_entry;
 
 typedef struct kernel_entry_view {
@@ -374,7 +379,10 @@ kernel_status kernel_path_validate_symlink(kernel_slice target,
 					   void *user, bool *out_allowed);
 KERNEL_NODISCARD
 kernel_status kernel_fs_commit(const char *staging_path,
-			       const char *target_path);
+			       const char *target_path,
+			       bool *out_rollback_failed);
+KERNEL_NODISCARD
+kernel_status kernel_fs_recover(const char *target_path, bool *out_recovered);
 KERNEL_NODISCARD
 kernel_status kernel_fs_discard(const char *staging_path);
 

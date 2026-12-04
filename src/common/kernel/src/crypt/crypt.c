@@ -910,48 +910,6 @@ void kernel_rar4_header_keys(const uint8_t *password_utf16le,
 	kernel_wipe(digest, sizeof(digest));
 }
 
-static kernel_status kernel_utf8_scalar(const uint8_t *password,
-					size_t password_length, size_t *index,
-					uint32_t *out_code_point)
-{
-	const uint8_t lead = password[*index];
-	uint32_t code_point = lead;
-	size_t sequence = 1;
-	if (lead >= 0x80) {
-		if ((lead & 0xE0) == 0xC0) {
-			sequence = 2;
-			code_point = lead & 0x1F;
-		} else if ((lead & 0xF0) == 0xE0) {
-			sequence = 3;
-			code_point = lead & 0x0F;
-		} else if ((lead & 0xF8) == 0xF0) {
-			sequence = 4;
-			code_point = lead & 0x07;
-		} else {
-			return KERNEL_STATUS_INVALID_DATA;
-		}
-		if (sequence > password_length - *index) {
-			return KERNEL_STATUS_INVALID_DATA;
-		}
-		for (size_t extra = 1; extra < sequence; extra++) {
-			const uint8_t continuation = password[*index + extra];
-			if ((continuation & 0xC0) != 0x80) {
-				return KERNEL_STATUS_INVALID_DATA;
-			}
-			code_point = (code_point << 6) | (continuation & 0x3F);
-		}
-		static const uint32_t minimum[] = { 0, 0, 0x80, 0x800,
-						    0x10000 };
-		if (code_point < minimum[sequence] || code_point > 0x10FFFF ||
-		    (code_point >= 0xD800 && code_point <= 0xDFFF)) {
-			return KERNEL_STATUS_INVALID_DATA;
-		}
-	}
-	*index += sequence;
-	*out_code_point = code_point;
-	return KERNEL_STATUS_OK;
-}
-
 static kernel_status kernel_utf16le_walk(const uint8_t *password,
 					 size_t password_length, uint8_t *out,
 					 size_t *out_units)
@@ -960,8 +918,8 @@ static kernel_status kernel_utf16le_walk(const uint8_t *password,
 	size_t units = 0;
 	while (index < password_length) {
 		uint32_t code_point = 0;
-		kernel_status status = kernel_utf8_scalar(
-			password, password_length, &index, &code_point);
+		kernel_status status = kutf8_scalar(password, password_length,
+						    &index, &code_point);
 		if (status != KERNEL_STATUS_OK) {
 			return status;
 		}

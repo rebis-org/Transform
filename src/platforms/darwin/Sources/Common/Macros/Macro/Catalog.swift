@@ -209,6 +209,8 @@ let localizedKeyTable = LocalizedKeyTable(
         "home.searchArchives",
         "home.searchArchivesEmpty",
         "home.searchArchivesPrompt",
+        "home.searchInvalidQuery",
+        "home.searchInvalidQueryHint",
         "home.searchNoResultsHint",
         "home.selectedFileSupportedArchive",
         "home.tapChooseFiles",

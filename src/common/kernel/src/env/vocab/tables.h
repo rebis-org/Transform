@@ -227,8 +227,6 @@ static const struct kernel_vocab_session_entry kernel_vocab_sessions[] = {
 	/* clang-format on */
 };
 
-/* One lookup for every id table, so a consumer never restates the
-   low-word comparison or the stride of the row it reads. */
 static inline const struct kernel_vocab_id *
 kernel_vocab_find(const struct kernel_vocab_id *rows, size_t count,
 		  uint16_t key)

@@ -51,16 +51,56 @@ static bool fs_backup_path(const char *target, size_t length,
 	return true;
 }
 
+kernel_status kernel_fs_recover(const char *target_path, bool *out_recovered)
+{
+	if (target_path == NULL || out_recovered == NULL) {
+		return KERNEL_STATUS_INVALID_CALL;
+	}
+	*out_recovered = false;
+	char backup[KERNEL_PATH_LIMIT];
+	if (!fs_backup_path(target_path, strlen(target_path), backup)) {
+		return KERNEL_STATUS_INVALID_CALL;
+	}
+	struct fs_identity target = { .exists = false };
+	errno = 0;
+	if (fs_stat(target_path, &target)) {
+		return KERNEL_STATUS_OK;
+	}
+	if (errno != ENOENT) {
+		return KERNEL_STATUS_IO_FAILURE;
+	}
+	struct fs_identity residual = { .exists = false };
+	errno = 0;
+	if (!fs_stat(backup, &residual)) {
+		return errno == ENOENT ? KERNEL_STATUS_OK :
+					 KERNEL_STATUS_IO_FAILURE;
+	}
+	if (rename(backup, target_path) != 0) {
+		return KERNEL_STATUS_IO_FAILURE;
+	}
+	*out_recovered = true;
+	return KERNEL_STATUS_OK;
+}
+
 kernel_status kernel_fs_commit(const char *staging_path,
-			       const char *target_path)
+			       const char *target_path,
+			       bool *out_rollback_failed)
 {
 	if (staging_path == NULL || target_path == NULL) {
 		return KERNEL_STATUS_INVALID_CALL;
 	}
+	if (out_rollback_failed != NULL) {
+		*out_rollback_failed = false;
+	}
+	bool recovered = false;
+	kernel_status status = kernel_fs_recover(target_path, &recovered);
+	(void)recovered;
+	if (status != KERNEL_STATUS_OK) {
+		return status;
+	}
 	char backup[KERNEL_PATH_LIMIT];
 	struct fs_identity baseline = { .exists = false };
 	bool moved_aside = false;
-	kernel_status status = KERNEL_STATUS_OK;
 	if (!fs_backup_path(target_path, strlen(target_path), backup)) {
 		status = KERNEL_STATUS_INVALID_CALL;
 		goto fail;
@@ -101,8 +141,9 @@ kernel_status kernel_fs_commit(const char *staging_path,
 	}
 	return KERNEL_STATUS_OK;
 fail:
-	if (moved_aside) {
-		(void)rename(backup, target_path);
+	if (moved_aside && rename(backup, target_path) != 0 &&
+	    out_rollback_failed != NULL) {
+		*out_rollback_failed = true;
 	}
 	(void)remove(staging_path);
 	return status;

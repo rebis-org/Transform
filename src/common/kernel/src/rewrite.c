@@ -188,6 +188,7 @@ static const kernel_edit_op *rw_index_find(const rw_index *index, size_t at)
 
 struct rw_facts {
 	kernel_slice name;
+	kernel_name_encoding name_encoding;
 	size_t link_length;
 	size_t payload_length;
 	size_t stored_length;
@@ -219,6 +220,7 @@ static kernel_status rw_facts_of(kernel_context *source, size_t at,
 	const kernel_entry *entry = &source->entries[at].public_entry;
 	*out = (struct rw_facts){
 		.name = entry->name,
+		.name_encoding = entry->name_encoding,
 		.link_length = entry->link.len,
 	};
 
@@ -228,6 +230,7 @@ static kernel_status rw_facts_of(kernel_context *source, size_t at,
 	}
 	if (op != NULL && op->kind == KERNEL_EDIT_RENAME) {
 		out->name = op->name;
+		out->name_encoding = KERNEL_NAME_ENCODING_UTF8;
 	}
 	if (entry->kind == KERNEL_ENTRY_SYMLINK ||
 	    entry->kind == KERNEL_ENTRY_HARDLINK) {
@@ -518,6 +521,7 @@ static kernel_status rw_materialize(kernel_env *env, kernel_context *source,
 		}
 		item->entry.modification_time = entry->modification_time;
 		item->entry.kind = entry->kind;
+		item->entry.name_encoding = facts.name_encoding;
 		item->entry.link = (kernel_slice){ kernel_absent(source), 0 };
 		item->payload = (kernel_slice){ kernel_absent(source), 0 };
 		if (facts.is_link) {

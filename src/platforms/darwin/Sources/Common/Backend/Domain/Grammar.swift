@@ -15,7 +15,9 @@ public indirect enum EntryQuery: Equatable, Sendable {
     case not(Self)
 
     public static func parse(_ raw: String, now: Date = Date(), calendar: Calendar = .current) -> Self? {
-        var parser = Parser(tokens: Tokenizer.tokens(raw), now: now, calendar: calendar)
+        guard let tokens = Tokenizer.tokens(raw) else { return nil }
+
+        var parser = Parser(tokens: tokens, now: now, calendar: calendar)
         return parser.parse()
     }
 }
@@ -185,7 +187,7 @@ private enum Token: Equatable {
 }
 
 private enum Tokenizer {
-    static func tokens(_ raw: String) -> [Token] {
+    static func tokens(_ raw: String) -> [Token]? {
         var tokens: [Token] = []
         var word = ""
         var phrase: String?
@@ -232,6 +234,8 @@ private enum Tokenizer {
                 word.append(character)
             }
         }
+        guard !quoted else { return nil }
+
         if let text = phrase { tokens.append(.phrase(text)) }
         flush()
         return tokens

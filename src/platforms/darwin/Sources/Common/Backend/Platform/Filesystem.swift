@@ -93,13 +93,30 @@ public enum Emission {
             .appending(path: "\(stagingPrefix)\(UUID().uuidString).tmp", directoryHint: .notDirectory)
     }
 
+    @discardableResult
+    public static func recover(at target: URL) throws -> Bool {
+        var recovered = false
+        let status = target.fileSystemPath.withCString { targetPath in
+            unsafe kernel_fs_recover(targetPath, &recovered)
+        }
+        guard status == KERNEL_STATUS_OK else {
+            throw KernelClient.kernelError(status, context: "recover the staged file")
+        }
+
+        return recovered
+    }
+
     public static func commit(_ staging: URL, to destination: URL) throws {
+        var rollbackFailed = false
         let status = staging.fileSystemPath.withCString { stagingPath in
             destination.fileSystemPath.withCString { destinationPath in
-                unsafe kernel_fs_commit(stagingPath, destinationPath)
+                unsafe kernel_fs_commit(stagingPath, destinationPath, &rollbackFailed)
             }
         }
         guard status == KERNEL_STATUS_OK else {
+            if rollbackFailed {
+                throw StdKitError.rollbackFailure()
+            }
             throw KernelClient.kernelError(status, context: "commit the staged file")
         }
     }

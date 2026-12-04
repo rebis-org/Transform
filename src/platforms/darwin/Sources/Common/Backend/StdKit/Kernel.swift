@@ -10,23 +10,46 @@ func kernelSlice(_ pointer: UnsafePointer<CChar>) -> kernel_slice {
     )
 }
 
-func kernelText(_ pointer: UnsafePointer<UInt8>?, length: Int) -> String? {
-    unsafe pointer.flatMap {
-        unsafe String(bytes: UnsafeBufferPointer(start: $0, count: length), encoding: .utf8)
+func kernelText(
+    _ pointer: UnsafePointer<UInt8>?,
+    length: Int,
+    encoding: kernel_name_encoding = kernel_name_encoding(KERNEL_NAME_ENCODING_UTF8),
+) -> String? {
+    guard let pointer = unsafe pointer else { return nil }
+
+    let bytes = unsafe UnsafeBufferPointer(start: pointer, count: length)
+    if encoding == kernel_name_encoding(KERNEL_NAME_ENCODING_CP437) {
+        return unsafe CP437.decode(bytes)
     }
+    if let text = unsafe String(bytes: bytes, encoding: .utf8) {
+        return text
+    }
+    return unsafe CP437.decode(bytes)
 }
 
-// swiftformat:disable unusedArguments
+private func fileSourceBox(_ user: UnsafeMutableRawPointer?) -> KernelDescriptorBox? {
+    guard let user = unsafe user else { return nil }
+
+    return unsafe Unmanaged<KernelDescriptorBox>.fromOpaque(user).takeUnretainedValue()
+}
+
 private func fileSourceRead(
     _ user: UnsafeMutableRawPointer?,
     _ offset: UInt64,
     _ out: UnsafeMutablePointer<kernel_out>?,
 ) -> kernel_status {
-    guard let user = unsafe user, let out = unsafe out, let destination = unsafe out.pointee.ptr
+    guard let box = unsafe fileSourceBox(user),
+          let out = unsafe out,
+          let destination = unsafe out.pointee.ptr,
+          offset <= UInt64(Int64.max)
     else { return KERNEL_STATUS_INVALID_CALL }
 
+    let descriptor = unsafe box.descriptor
     let capacity = unsafe Int(out.pointee.capacity)
-    let count = unsafe pread(Int32(Int(bitPattern: user)), destination, capacity, off_t(bitPattern: offset))
+    var count: Int
+    repeat {
+        count = unsafe pread(descriptor, destination, capacity, off_t(bitPattern: offset))
+    } while count < 0 && errno == EINTR
     guard count >= 0 else { return KERNEL_STATUS_IO_FAILURE }
 
     unsafe out.pointee.used = count
@@ -37,22 +60,37 @@ private func fileSourceSize(
     _ user: UnsafeMutableRawPointer?,
     _ outSize: UnsafeMutablePointer<UInt64>?,
 ) -> kernel_status {
-    guard let user = unsafe user, let outSize = unsafe outSize else { return KERNEL_STATUS_INVALID_CALL }
+    guard let box = unsafe fileSourceBox(user), let outSize = unsafe outSize else {
+        return KERNEL_STATUS_INVALID_CALL
+    }
 
+    let descriptor = unsafe box.descriptor
     var status = stat()
-    guard unsafe fstat(Int32(Int(bitPattern: user)), &status) == 0 else { return KERNEL_STATUS_IO_FAILURE }
+    guard fileStatus(descriptor, &status) == 0 else { return KERNEL_STATUS_IO_FAILURE }
 
     unsafe outSize.pointee = UInt64(status.st_size)
     return KERNEL_STATUS_OK
 }
 
-private func fileSourceClose(_ user: UnsafeMutableRawPointer?) {
-    guard let user = unsafe user else { return }
-
-    close(Int32(Int(bitPattern: user)))
+private func fileStatus(_ descriptor: Int32, _ status: inout stat) -> Int32 {
+    var result: Int32
+    repeat {
+        result = unsafe fstat(descriptor, &status)
+    } while result != 0 && errno == EINTR
+    return result
 }
 
-// swiftformat:enable unusedArguments
+private func fileSourceClose(_ user: UnsafeMutableRawPointer?) {
+    unsafe fileSourceBox(user)?.close()
+}
+
+private func openFile(_ path: String) -> Int32 {
+    var descriptor: Int32
+    repeat {
+        descriptor = path.withCString { unsafe Darwin.open($0, O_RDONLY) }
+    } while descriptor < 0 && errno == EINTR
+    return descriptor
+}
 
 private let fileSourceVtable = unsafe kernel_source_vtable(
     read: fileSourceRead,
@@ -66,6 +104,23 @@ private final class KernelContextBox: Sendable {
 
     init(_ context: OpaquePointer?) {
         unsafe self.context = context
+    }
+}
+
+@unsafe
+private final class KernelDescriptorBox: Sendable {
+    nonisolated(unsafe) var descriptor: Int32
+
+    init(_ descriptor: Int32) {
+        unsafe self.descriptor = descriptor
+    }
+
+    func close() {
+        let descriptor = unsafe self.descriptor
+        unsafe self.descriptor = -1
+        if descriptor >= 0 {
+            Darwin.close(descriptor)
+        }
     }
 }
 
@@ -146,6 +201,7 @@ enum KernelClient {
             capacity = (64 * 1_024) + (data.count / 2) + extra
 
         case let .file(url):
+            try Emission.recover(at: url)
             let size = try fileSize(at: url, limit: limit)
             capacity = (64 * 1_024) + Int(clamping: size) + extra
 
@@ -236,13 +292,13 @@ enum KernelClient {
 
     private static func fileSize(at url: URL, limit: UInt64) throws -> UInt64 {
         var info = stat()
-        let descriptor = url.fileSystemPath.withCString { unsafe Darwin.open($0, O_RDONLY) }
+        let descriptor = openFile(url.fileSystemPath)
         guard descriptor >= 0 else {
             throw StdKitError.ioFailure(downstreamStatus: UInt32(bitPattern: errno))
         }
 
         defer { Darwin.close(descriptor) }
-        guard unsafe fstat(descriptor, &info) == 0 else {
+        guard fileStatus(descriptor, &info) == 0 else {
             throw StdKitError.ioFailure(downstreamStatus: UInt32(bitPattern: errno))
         }
 
@@ -285,20 +341,21 @@ enum KernelClient {
             }
 
         case let .file(url):
-            let descriptor = url.fileSystemPath.withCString { unsafe Darwin.open($0, O_RDONLY) }
+            let descriptor = openFile(url.fileSystemPath)
             guard descriptor >= 0 else {
                 throw StdKitError.ioFailure(downstreamStatus: UInt32(bitPattern: errno))
             }
 
+            let source = unsafe KernelDescriptorBox(descriptor)
+            defer { unsafe source.close() }
             return try kernelOpenDeep {
                 var format = KERNEL_FORMAT_UNKNOWN
-                let descriptorValue = Int(descriptor)
                 let status = unsafe withSecret(password) { secret in
                     withUnsafePointer(to: fileSourceVtable) { vtable in
                         var request = unsafe kernel_open_stream_request(
                             kernel_stream(
                                 vtable: vtable,
-                                user: UnsafeMutableRawPointer(bitPattern: descriptorValue),
+                                user: unsafe Unmanaged.passUnretained(source).toOpaque(),
                             ),
                             hint,
                             secret,
@@ -670,16 +727,13 @@ extension KernelClient {
         let entry = unsafe view.entry
         guard unsafe entry.kind == KERNEL_ENTRY_FILE, unsafe entry.size_known,
               !(unsafe entry.is_encrypted), unsafe entry.compression_method == 0,
-              unsafe entry.name.len > 0, unsafe view.payload.ptr != nil
+              unsafe entry.name.len > 0, unsafe view.payload.ptr != nil,
+              let name = unsafe kernelText(
+                  unsafe entry.name.ptr,
+                  length: unsafe entry.name.len,
+                  encoding: unsafe entry.name_encoding,
+              ), name == expectName
         else { return nil }
-
-        let nameLength = unsafe entry.name.len
-        guard nameLength == expectName.utf8.count else { return nil }
-
-        let matches = expectName.utf8CString.withUnsafeBufferPointer { bytes in
-            unsafe memcmp(unsafe entry.name.ptr, bytes.baseAddress, nameLength)
-        }
-        guard matches == 0 else { return nil }
 
         let size = unsafe entry.uncompressed_size
         guard expectedSize.map({ $0 == size }) ?? true, size > 0,
@@ -700,25 +754,27 @@ extension KernelClient {
             .map { unsafe $0.entry.uncompressed_size }
     }
 
-    static func readStored(
+    static func withStoredPayload(
         _ context: OpaquePointer?,
         ordinal: Int,
         expectName: String,
         expectedSize: UInt64?,
-    ) -> Data? {
+        _ body: (Data) throws -> Void,
+    ) rethrows -> Bool {
         guard let view = unsafe storedView(
             context,
             ordinal: ordinal,
             expectName: expectName,
             expectedSize: expectedSize,
         ), let payload = unsafe view.payload.ptr
-        else { return nil }
+        else { return false }
 
-        return unsafe Data(
+        try body(unsafe Data(
             bytesNoCopy: UnsafeMutableRawPointer(mutating: payload),
             count: unsafe view.payload.len,
             deallocator: .custom { _, _ in },
-        )
+        ))
+        return true
     }
 }
 
@@ -767,7 +823,11 @@ extension StdKitInspectedEntry {
         let mode = unsafe entry.mode
 
         let isDirectory = kind == .directory
-        guard let path = unsafe kernelText(unsafe entry.name.ptr, length: unsafe entry.name.len) else {
+        guard let path = unsafe kernelText(
+            unsafe entry.name.ptr,
+            length: unsafe entry.name.len,
+            encoding: unsafe entry.name_encoding,
+        ) else {
             return nil
         }
 
@@ -870,17 +930,54 @@ enum KernelStoredBatch {
         )
     }
 
-    static func read(
+    static func withPayload(
         _ context: OpaquePointer?,
         ordinal: Int,
         expectName: String,
         expectedSize: UInt64?,
-    ) -> Data? {
-        unsafe KernelClient.readStored(
+        _ body: (Data) throws -> Void,
+    ) rethrows -> Bool {
+        try unsafe KernelClient.withStoredPayload(
             context,
             ordinal: ordinal,
             expectName: expectName,
             expectedSize: expectedSize,
+            body,
         )
+    }
+}
+
+private enum CP437 {
+    private static let scalars: [UInt16] = [
+        0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7,
+        0x00EA, 0x00EB, 0x00E8, 0x00EF, 0x00EE, 0x00EC, 0x00C4, 0x00C5,
+        0x00C9, 0x00E6, 0x00C6, 0x00F4, 0x00F6, 0x00F2, 0x00FB, 0x00F9,
+        0x00FF, 0x00D6, 0x00DC, 0x00A2, 0x00A3, 0x00A5, 0x20A7, 0x0192,
+        0x00E1, 0x00ED, 0x00F3, 0x00FA, 0x00F1, 0x00D1, 0x00AA, 0x00BA,
+        0x00BF, 0x2310, 0x00AC, 0x00BD, 0x00BC, 0x00A1, 0x00AB, 0x00BB,
+        0x2591, 0x2592, 0x2593, 0x2502, 0x2524, 0x2561, 0x2562, 0x2556,
+        0x2555, 0x2563, 0x2551, 0x2557, 0x255D, 0x255C, 0x255B, 0x2510,
+        0x2514, 0x2534, 0x252C, 0x251C, 0x2500, 0x253C, 0x255E, 0x255F,
+        0x255A, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550, 0x256C, 0x2567,
+        0x2568, 0x2564, 0x2565, 0x2559, 0x2558, 0x2552, 0x2553, 0x256B,
+        0x256A, 0x2518, 0x250C, 0x2588, 0x2584, 0x258C, 0x2590, 0x2580,
+        0x03B1, 0x00DF, 0x0393, 0x03C0, 0x03A3, 0x03C3, 0x00B5, 0x03C4,
+        0x03A6, 0x0398, 0x03A9, 0x03B4, 0x221E, 0x03C6, 0x03B5, 0x2229,
+        0x2261, 0x00B1, 0x2265, 0x2264, 0x2320, 0x2321, 0x00F7, 0x2248,
+        0x00B0, 0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0, 0x00A0,
+    ]
+
+    static func decode(_ bytes: UnsafeBufferPointer<UInt8>) -> String {
+        var result = ""
+        let count = bytes.count
+        result.reserveCapacity(count)
+        for index in 0 ..< count {
+            let byte = unsafe bytes[index]
+            let value = byte < 0x80 ? UInt16(byte) : scalars[Int(byte) - 0x80]
+            if let scalar = UnicodeScalar(UInt32(value)) {
+                result.unicodeScalars.append(scalar)
+            }
+        }
+        return result
     }
 }

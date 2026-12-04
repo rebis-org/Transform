@@ -23,6 +23,7 @@ public struct StdKitError: Error, ErrorChain, LocalizedError, Sendable {
         case cryptoUnsupportedAlgorithm
         case integrityFailure
         case ioFailure
+        case rollbackFailure
         case resourceLimit
         case internalFailure
         case cancelled
@@ -88,6 +89,9 @@ public struct StdKitError: Error, ErrorChain, LocalizedError, Sendable {
 
         case .ioFailure:
             .goal("complete the I/O")
+
+        case .rollbackFailure:
+            .goal("restore the previous file")
 
         case .resourceLimit:
             .goal("stay within the resource limit")
@@ -165,6 +169,10 @@ extension StdKitError {
 
     public static func ioFailure(downstreamStatus: UInt32?) -> Self {
         .init(.ioFailure, .downstream(downstreamStatus))
+    }
+
+    public static func rollbackFailure() -> Self {
+        .init(.rollbackFailure)
     }
 
     public static func resourceLimit(_ context: String) -> Self {
