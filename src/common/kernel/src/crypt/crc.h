@@ -3,11 +3,6 @@
 
 #include <stdint.h>
 
-/* The slice-by-16 tables of the IEEE polynomial: table 0 is the byte
-   table the one-byte tail still uses, and every higher table folds
-   one more payload byte into the lookup, so one 16-byte step walks
-   sixteen bytes at the cost of sixteen lookups. Generated from the
-   polynomial; the values are the contract, not this spelling. */
 static const uint32_t kernel_crc32_tables[16][256] = {
 	{
 		UINT32_C(0x00000000), UINT32_C(0x77073096),

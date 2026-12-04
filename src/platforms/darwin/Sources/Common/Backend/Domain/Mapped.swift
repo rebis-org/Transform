@@ -50,27 +50,31 @@ extension EntryIndex {
             groups()
         }
 
-        public func search(_ query: String, limit: Int = 100, archives: [String]? = nil) -> [Hit] {
-            guard let plan = EntryQuery.plan(query), let image = loaded() else { return [] }
+        public func search(_ query: String, limit: Int = 100, archives: [String]? = nil) async -> SearchOutcome {
+            guard limit > 0,
+                  !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { return .hits([]) }
 
-            let allowed = archives.map { Set($0) }
-            if allowed?.isEmpty == true {
-                return []
-            }
+            if let archives, archives.isEmpty { return .hits([]) }
+            guard let plan = EntryQuery.plan(query) else { return .invalidQuery }
+            guard let image = loaded() else { return .hits([]) }
+
+            let all = Set(groups().map(\.archive.fileSystemPath))
+            let live = await EntryIndex.liveArchivePaths(all)
+            let scope = archives.map(Set.init)
+            let allowed = scope.map { $0.intersection(live) } ?? live
+            guard !allowed.isEmpty else { return .hits([]) }
 
             let matches = image.hits(for: plan, limit: limit, allowed: allowed)
-            guard !Task.isCancelled else { return [] }
+            guard !Task.isCancelled else { return .hits([]) }
 
-            let fileManager = FileManager.default
-            return matches.compactMap { hit in
-                guard fileManager.fileExists(atPath: hit.archive.fileSystemPath) else { return nil }
-
-                return Hit(
+            return .hits(matches.map { hit in
+                Hit(
                     archive: hit.archive,
                     entryPath: hit.path,
                     isDirectory: hit.isDirectory,
                 )
-            }
+            })
         }
 
         private func groups() -> [(archive: URL, records: [Record])] {

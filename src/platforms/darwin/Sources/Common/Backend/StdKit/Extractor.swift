@@ -786,23 +786,65 @@ public struct StdKitExtractor: Sendable {
         prefetched: Data?,
     ) throws {
         try requireSizeWithinCeiling(entry.size, path: entry.path, execution: context.execution)
-        let content: Data = if let prefetched {
-            prefetched
+        guard let (_, target) = try leafTarget(context: context, components: components, verified: &state.verifiedDirectories) else { return }
+
+        try Self.rejectDirectoryTarget(at: target, entryPath: entry.path)
+        let progressBase = state.bytesProcessed
+        let written: UInt64
+        if let prefetched {
+            try Self.publish(at: target) { staging in
+                try Self.writeRegularFile(
+                    prefetched,
+                    context: context,
+                    entry: entry,
+                    at: staging,
+                    progressBase: progressBase,
+                )
+            }
+            written = UInt64(prefetched.count)
         } else if let size = entry.size, size == 0 {
-            Data()
-        } else if kernelReady, let stored = unsafe KernelStoredBatch.read(
+            try Self.publish(at: target) { staging in
+                try Self.writeRegularFile(
+                    Data(),
+                    context: context,
+                    entry: entry,
+                    at: staging,
+                    progressBase: progressBase,
+                )
+            }
+            written = 0
+        } else if kernelReady, unsafe KernelStoredBatch.canServe(
             kernelContext,
             ordinal: ordinal,
             expectName: entry.path,
             expectedSize: entry.size,
-        ) {
-            stored
+        ) != nil {
+            try Self.publish(at: target) { staging in
+                let served = try unsafe KernelStoredBatch.withPayload(
+                    kernelContext,
+                    ordinal: ordinal,
+                    expectName: entry.path,
+                    expectedSize: entry.size,
+                ) { content in
+                    try Self.writeRegularFile(
+                        content,
+                        context: context,
+                        entry: entry,
+                        at: staging,
+                        progressBase: progressBase,
+                    )
+                }
+                guard served else {
+                    throw StdKitError.invalidData("extract \(entry.path): the stored payload left the batch.")
+                }
+            }
+            written = entry.size ?? 0
         } else if context.readsThroughKernel {
             throw StdKitError.resourceLimit(
                 "extract \(entry.path): the entry exceeds the kernel batch bound for this container.",
             )
         } else {
-            try Envelope.readEntry(
+            let content = try Envelope.readEntry(
                 Envelope.EntryReadTarget(
                     profile: context.profile,
                     source: context.archive,
@@ -815,19 +857,16 @@ public struct StdKitExtractor: Sendable {
                 resourceLimit: context.resourceLimit,
                 execution: context.execution,
             )
-        }
-        guard let (_, target) = try Self.leafTarget(context: context, components: components, verified: &state.verifiedDirectories) else { return }
-
-        try Self.rejectDirectoryTarget(at: target, entryPath: entry.path)
-        let progressBase = state.bytesProcessed
-        try Self.publish(at: target) { staging in
-            try Self.writeRegularFile(
-                content,
-                context: context,
-                entry: entry,
-                at: staging,
-                progressBase: progressBase,
-            )
+            try Self.publish(at: target) { staging in
+                try Self.writeRegularFile(
+                    content,
+                    context: context,
+                    entry: entry,
+                    at: staging,
+                    progressBase: progressBase,
+                )
+            }
+            written = UInt64(content.count)
         }
 
         Self.finishFile(
@@ -835,7 +874,7 @@ public struct StdKitExtractor: Sendable {
             state: &state,
             entry: entry,
             target: target,
-            bytes: entry.size ?? UInt64(content.count),
+            bytes: entry.size ?? written,
         )
     }
 
@@ -855,7 +894,7 @@ public struct StdKitExtractor: Sendable {
 
     private static func publish(
         at target: URL,
-        prepare: @Sendable (URL) throws -> Void,
+        prepare: (URL) throws -> Void,
     ) throws {
         let staging = Emission.stagingURL(near: target)
         do {
@@ -1099,7 +1138,6 @@ public struct StdKitExtractor: Sendable {
     }
 }
 
-// swiftformat:disable unusedArguments
 private func kernelPathExists(_ path: UnsafePointer<CChar>?, _: UnsafeMutableRawPointer?) -> Bool {
     guard let path = unsafe path else { return false }
 
@@ -1137,8 +1175,6 @@ private func kernelRealPath(
         .resolvingSymlinksInPath().path
     return unsafe copyCString(resolved, buffer, capacity)
 }
-
-// swiftformat:enable unusedArguments
 
 private let kernelPathOps: kernel_path_ops = {
     var ops = kernel_path_ops()

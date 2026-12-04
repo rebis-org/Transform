@@ -6,6 +6,7 @@
 #define ZIP_AES_METHOD	    99U
 #define ZIP_AES_DATA_LENGTH ((size_t)7)
 #define ZIP_FLAG_MASKED	    0x2000U
+#define ZIP_FLAG_UTF8	    0x0800U
 #define ZIP_LINK_LIMIT	    ((uint64_t)4096)
 
 static bool zip_locate_zip64(kslice source, const zip_directory *eocd,
@@ -256,6 +257,9 @@ static kernel_status zip_central(kslice source, size_t at, size_t directory_end,
 		.kind = kind,
 		.encrypted = (flags & 0x01) != 0,
 		.size_known = (bool)(!descriptor || uncompressed != 0),
+		.name_encoding = (flags & ZIP_FLAG_UTF8) != 0 ?
+					 KERNEL_NAME_ENCODING_UTF8 :
+					 KERNEL_NAME_ENCODING_CP437,
 		.payload = wide.local,
 	};
 	*out_next = next;

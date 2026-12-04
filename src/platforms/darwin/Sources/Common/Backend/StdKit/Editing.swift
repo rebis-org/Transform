@@ -176,7 +176,11 @@ enum KernelRewrite {
 
                 return (0 ..< count).map { index in
                     let raw = unsafe base[index]
-                    let name = unsafe kernelText(unsafe raw.entry.name.ptr, length: unsafe raw.entry.name.len) ?? ""
+                    let name = unsafe kernelText(
+                        unsafe raw.entry.name.ptr,
+                        length: unsafe raw.entry.name.len,
+                        encoding: unsafe raw.entry.name_encoding,
+                    ) ?? ""
                     let payload: Data? = if let pointer = unsafe raw.payload.ptr {
                         unsafe Data(bytes: pointer, count: unsafe raw.payload.len)
                     } else {

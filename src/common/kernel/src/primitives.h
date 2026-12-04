@@ -323,6 +323,48 @@ static inline bool knumeric(kslice field, unsigned radix, uint64_t *out)
 	return true;
 }
 
+static inline kernel_status kutf8_scalar(const uint8_t *bytes, size_t length,
+					 size_t *index,
+					 uint32_t *out_code_point)
+{
+	const uint8_t lead = bytes[*index];
+	uint32_t code_point = lead;
+	size_t sequence = 1;
+	if (lead >= 0x80) {
+		if ((lead & 0xE0) == 0xC0) {
+			sequence = 2;
+			code_point = lead & 0x1F;
+		} else if ((lead & 0xF0) == 0xE0) {
+			sequence = 3;
+			code_point = lead & 0x0F;
+		} else if ((lead & 0xF8) == 0xF0) {
+			sequence = 4;
+			code_point = lead & 0x07;
+		} else {
+			return KERNEL_STATUS_INVALID_DATA;
+		}
+		if (sequence > length - *index) {
+			return KERNEL_STATUS_INVALID_DATA;
+		}
+		for (size_t extra = 1; extra < sequence; extra++) {
+			const uint8_t continuation = bytes[*index + extra];
+			if ((continuation & 0xC0) != 0x80) {
+				return KERNEL_STATUS_INVALID_DATA;
+			}
+			code_point = (code_point << 6) | (continuation & 0x3F);
+		}
+		static const uint32_t minimum[] = { 0, 0, 0x80, 0x800,
+						    0x10000 };
+		if (code_point < minimum[sequence] || code_point > 0x10FFFF ||
+		    (code_point >= 0xD800 && code_point <= 0xDFFF)) {
+			return KERNEL_STATUS_INVALID_DATA;
+		}
+	}
+	*index += sequence;
+	*out_code_point = code_point;
+	return KERNEL_STATUS_OK;
+}
+
 static inline int64_t kcivil_days(int year, unsigned month, unsigned day)
 {
 	const int y = year - (month <= 2 ? 1 : 0);

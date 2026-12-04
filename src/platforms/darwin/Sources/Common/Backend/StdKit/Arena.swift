@@ -19,8 +19,7 @@ struct StdKitCallArena: ~Copyable {
 
     deinit {
         unsafe nodes.forEach { node in unsafe node.deallocate() }
-        // swiftformat:disable:next preferForLoop
-        unsafe secretAllocations.forEach { secret in
+        for unsafe secret in unsafe secretAllocations {
             unsafe UnsafeMutableRawBufferPointer(start: secret.pointer, count: secret.count).zeroize()
         }
         unsafe allocations.forEach { allocation in unsafe allocation.deallocate() }

@@ -24,6 +24,18 @@ public enum EntryIndex {
         public let isDirectory: Bool
     }
 
+    public enum SearchOutcome: Equatable, Sendable {
+        case hits([Hit])
+        case invalidQuery
+    }
+
+    static func liveArchivePaths(_ paths: Set<String>) async -> Set<String> {
+        await OwnedTask.value(priority: .utility) {
+            let fileManager = FileManager.default
+            return Set(paths.filter { fileManager.fileExists(atPath: $0) })
+        }
+    }
+
     protocol Store: Sendable {
         @discardableResult
         func replaceArchive(_ archive: URL, records: [Record]) async -> Bool
@@ -38,7 +50,7 @@ public enum EntryIndex {
 
         func dump() async -> [(archive: URL, records: [Record])]
 
-        func search(_ query: String, limit: Int, archives: [String]?) async -> [Hit]
+        func search(_ query: String, limit: Int, archives: [String]?) async -> SearchOutcome
 
         func reclassify(_ classifier: EntryType.Classifier) async
     }
@@ -131,7 +143,7 @@ public enum EntryIndex {
             _ query: String,
             limit: Int = 100,
             archives: [String]? = nil,
-        ) async -> [Hit] {
+        ) async -> SearchOutcome {
             await store.search(query, limit: limit, archives: archives)
         }
     }
@@ -140,7 +152,7 @@ public enum EntryIndex {
     @Client
     public struct Client: Sendable {
         public var index: @Sendable (URL, [Record]) async -> Void
-        public var scopedSearch: @Sendable (String, Int, [String]?) async -> [Hit]
+        public var scopedSearch: @Sendable (String, Int, [String]?) async -> SearchOutcome
         public var archiveCount: @Sendable () async -> Int
 
         public static let liveValue = Self(

@@ -149,6 +149,7 @@ kernel_status klist_emit(klisting *list, const struct kentry *entry,
 			.kind = entry->kind,
 			.is_encrypted = entry->encrypted,
 			.size_known = entry->size_known,
+			.name_encoding = entry->name_encoding,
 		},
 		.payload_offset = entry->payload,
 	};

@@ -348,27 +348,48 @@ extension EntryIndex {
             return groups
         }
 
-        public func search(_ query: String, limit: Int = 100, archives: [String]? = nil) -> [Hit] {
-            guard let plan = EntryQuery.plan(query), limit > 0 else { return [] }
+        public func search(_ query: String, limit: Int = 100, archives: [String]? = nil) async -> SearchOutcome {
+            guard limit > 0,
+                  !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { return .hits([]) }
 
-            if let archives, archives.isEmpty { return [] }
+            if let archives, archives.isEmpty { return .hits([]) }
+            guard let plan = EntryQuery.plan(query) else { return .invalidQuery }
+            guard let database = openConnection() else { return .hits([]) }
 
-            guard let database = openConnection() else { return [] }
+            let indexedArchives = Self.distinctArchives(database)
+            let live = await EntryIndex.liveArchivePaths(indexedArchives)
+            let scope = archives.map(Set.init)
+            let allowed = scope.map { $0.intersection(live) } ?? live
+            guard !allowed.isEmpty else { return .hits([]) }
 
             database.watchCancellation(every: 512)
             defer { database.stopWatchingCancellation() }
 
-            let predicate = Self.predicate(for: plan, archives: archives)
+            let filter = scope == nil && allowed == indexedArchives ? nil : allowed.sorted()
+            let predicate = Self.predicate(for: plan, archives: filter)
             if indexed, let phrase = plan.phrase {
                 let cap = limit > Int.max / 4 ? Int.max : max(limit * 4, 64)
                 let candidates = Self.candidateCount(database, phrase: phrase, cap: cap)
-                if candidates == 0 { return [] }
+                if candidates == 0 { return .hits([]) }
 
                 if candidates < cap {
-                    return Self.matches(database, predicate: predicate, phrase: phrase, limit: limit)
+                    return .hits(Self.matches(database, predicate: predicate, phrase: phrase, limit: limit))
                 }
             }
-            return Self.matches(database, predicate: predicate, phrase: nil, limit: limit)
+            return .hits(Self.matches(database, predicate: predicate, phrase: nil, limit: limit))
+        }
+
+        private static func distinctArchives(_ database: SQLiteDatabase) -> Set<String> {
+            guard let statement = database.prepare("SELECT DISTINCT archive FROM entries") else { return [] }
+
+            var paths: Set<String> = []
+            while statement.step() == SQLITE_ROW {
+                guard let path = statement.text(0) else { continue }
+
+                paths.insert(path)
+            }
+            return paths
         }
 
         private static func matches(
@@ -398,12 +419,10 @@ extension EntryIndex {
             statement.bind(int64: Int64(clamping: limit), at: Int32(predicate.values.count + (phrase == nil ? 1 : 2)))
 
             var hits: [Hit] = []
-            let fileManager = FileManager.default
             while statement.step() == SQLITE_ROW {
                 guard
                     let archive = statement.text(0).map(URL.init(fileURLWithPath:)),
-                    let path = statement.text(1),
-                    fileManager.fileExists(atPath: archive.fileSystemPath)
+                    let path = statement.text(1)
                 else { continue }
 
                 hits.append(Hit(

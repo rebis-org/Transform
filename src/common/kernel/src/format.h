@@ -106,6 +106,7 @@ struct kentry {
 	bool encrypted;
 	bool size_known;
 	bool staged;
+	kernel_name_encoding name_encoding;
 };
 
 kernel_status klist_emit(klisting *list, const struct kentry *entry,
