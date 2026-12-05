@@ -146,7 +146,7 @@ enum SupportReportCollector {
     }
 
     private static func formattedBytes(_ count: Int64) -> String {
-        ArchiveEntryFormat.byteCount(UInt64(max(0, count)))
+        Formatting.byteCount(UInt64(max(0, count)))
     }
 
     private static func deviceModel() -> String {

@@ -4,32 +4,27 @@ import Markup
 public enum SupportReportDocument {
     public static func render(_ snapshot: SupportReportSnapshot) -> String {
         let generated = snapshot.generatedAt.formatted(date: .long, time: .standard)
-        return MarkupRender.html(
-            .element("html", attributes: ["lang": "en"], content: [
-                .element("head", content: [
-                    .element("meta", attributes: ["charset": "utf-8"]),
-                    .element(
-                        "meta",
-                        attributes: ["name": "viewport", "content": "device-width, initial-scale=1"],
-                    ),
-                    .element("title", content: [.text("Transform Diagnostics Report")]),
-                    .element("style", content: [.text(Self.css)]),
-                ]),
-                .element("body", content: [
-                    .element("h1", content: [.text("Transform Diagnostics Report")]),
-                    .element("p", attributes: ["class": "meta"], content: [.text("Generated \(generated)")]),
-                ] + snapshot.chapters.map(section)),
+        return MarkupNode.element("html", ["lang": "en"], [
+            .element("head", [:], [
+                .element("meta", ["charset": "utf-8"]),
+                .element("meta", ["name": "viewport", "content": "device-width, initial-scale=1"]),
+                .element("title", [:], [.text("Transform Diagnostics Report")]),
+                .element("style", [:], [.raw(css)]),
             ]),
-        )
+            .element("body", [:], [
+                .element("h1", [:], [.text("Transform Diagnostics Report")]),
+                .element("p", ["class": "meta"], [.text("Generated \(generated)")]),
+            ] + snapshot.chapters.map(section)),
+        ]).html
     }
 
     private static func section(_ chapter: SupportReportSnapshot.Chapter) -> MarkupNode {
-        .element("section", content: [
-            .element("h2", content: [.text(chapter.title)]),
-            .element("dl", content: chapter.rows.flatMap { row in
+        .element("section", [:], [
+            .element("h2", [:], [.text(chapter.title)]),
+            .element("dl", [:], chapter.rows.flatMap { row in
                 [
-                    .element("dt", content: [.text(row.key)]),
-                    .element("dd", content: [.element("pre", content: [.text(row.value)])]),
+                    .element("dt", [:], [.text(row.key)]),
+                    .element("dd", [:], [.element("pre", [:], [.text(row.value)])]),
                 ]
             }),
         ])

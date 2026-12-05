@@ -76,7 +76,6 @@ let package = Package(
             name: "Markup",
             dependencies: [
                 .product(name: "Markdown", package: "swift-markdown"),
-                "Macros",
             ],
             path: "Sources/Common/Markup",
             swiftSettings: swiftSettings,

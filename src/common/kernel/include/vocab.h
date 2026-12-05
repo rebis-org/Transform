@@ -258,7 +258,6 @@ enum kernel_vocab_param_key {
 	KERNEL_PARAM_DELIVERY_MODE,
 };
 
-// One selector keeps every port's wire packing identical.
 static inline uint64_t kernel_vocab_selector(uint16_t family, uint32_t ordinal,
 					     uint8_t representation,
 					     uint8_t cardinality,
