@@ -133,7 +133,7 @@ public final class Bookmarks: Sendable {
             }
 
             let parent = candidate.deletingLastPathComponent()
-            if parent == candidate { return nil }
+            if candidate.path == "/" || parent.path == candidate.path { return nil }
 
             candidate = parent
         }
@@ -219,7 +219,7 @@ public final class Bookmarks: Sendable {
         return try Coordination.replace(at: url, accessor: perform)
     }
 
-    static func refreshedBookmarkData(for url: URL) -> Data? {
+    package static func refreshedBookmarkData(for url: URL) -> Data? {
         guard url.startAccessingSecurityScopedResource() else { return nil }
 
         defer { url.stopAccessingSecurityScopedResource() }
