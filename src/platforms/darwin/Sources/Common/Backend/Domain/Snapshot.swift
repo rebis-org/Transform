@@ -266,6 +266,14 @@ struct EntryIndexImage: Sendable {
         )
     }
 
+    var archivePaths: Set<String> {
+        unsafe bytes.withUnsafeBytes { buffer in
+            Set((0 ..< archiveCount).map { index in
+                unsafe archive(at: index, buffer).url.fileSystemPath
+            })
+        }
+    }
+
     func groups() -> [(archive: URL, records: [EntryIndex.Record])] {
         unsafe bytes.withUnsafeBytes { buffer in
             (0 ..< archiveCount).map { index in

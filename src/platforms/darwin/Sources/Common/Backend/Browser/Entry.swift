@@ -39,15 +39,19 @@ public struct Entry: Equatable, Identifiable, Sendable {
 
 extension Entry {
     public var sortDate: UInt64 {
-        modificationTime.map { min($0, .max - 1) + 1 } ?? 0
+        Self.sortValue(modificationTime)
     }
 
     public var sortSize: UInt64 {
-        size.map { min($0, .max - 1) + 1 } ?? 0
+        Self.sortValue(size)
     }
 
     public var sortCompressedSize: UInt64 {
-        compressedSize.map { min($0, .max - 1) + 1 } ?? 0
+        Self.sortValue(compressedSize)
+    }
+
+    private static func sortValue(_ value: UInt64?) -> UInt64 {
+        value.map { min($0, .max - 1) + 1 } ?? 0
     }
 
     public var iconName: String {

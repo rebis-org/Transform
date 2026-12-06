@@ -8,7 +8,7 @@ struct StdKitCallArena: ~Copyable {
     private var allocations: [UnsafeMutableRawPointer]
     private var secretAllocations: [(pointer: UnsafeMutableRawPointer, count: Int)]
 
-    private var retainedSources: [Data]
+    private var retainedSources: [NSData]
 
     init() {
         unsafe nodes = []
@@ -84,8 +84,8 @@ struct StdKitCallArena: ~Copyable {
     private mutating func borrow(_ data: Data) -> (pointer: UnsafeMutablePointer<UInt8>?, count: Int) {
         guard !data.isEmpty else { return (nil, 0) }
 
-        unsafe retainedSources.append(data)
         let bridged = data as NSData
+        unsafe retainedSources.append(bridged)
         let raw = unsafe UnsafeMutableRawPointer(mutating: bridged.bytes)
         return (unsafe raw.assumingMemoryBound(to: UInt8.self), data.count)
     }

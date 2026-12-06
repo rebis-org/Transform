@@ -65,47 +65,55 @@ final class NodeChainBox: Sendable {
     }
 }
 
-private final class ResultBox<T: Sendable>: Sendable {
+private final class ResultBox<T: Sendable, E: Error>: Sendable {
     private let gate = BlockingGate()
-    private let result = Locked<Result<T, any Error>?>(nil)
+    private let result = Locked<Result<T, E>?>(nil)
 
-    func fulfill(_ value: Result<T, any Error>) {
+    func fulfill(_ value: Result<T, E>) {
         result.withLock { $0 = value }
         gate.signal()
     }
 
-    func wait() throws -> Result<T, any Error> {
+    func wait() throws(E) -> T {
         gate.wait()
-        let value = result.withLock { state -> Result<T, any Error>? in
+        let value = result.withLock { state -> Result<T, E>? in
             let value = state
             state = nil
             return value
         }
 
         guard let value else {
-            throw StdKitError.internalFailure("StdK worker finished without fulfilling its result.")
+            preconditionFailure("StdK worker finished without fulfilling its result.")
         }
 
-        return value
+        return try value.get()
     }
 }
 
 enum DeepThread {
-    static func run<T: Sendable>(
+    static func run<T: Sendable, E: Error>(
         name: String,
         stackBytes: Int,
-        _ body: @escaping @Sendable () throws -> T,
-    ) throws -> T {
-        let box = ResultBox<T>()
+        _ body: @escaping @Sendable () throws(E) -> T,
+    ) throws(E) -> T {
+        let box = ResultBox<T, E>()
         let thread = Thread {
             SignalRecorder.threadStarted()
             defer { SignalRecorder.threadStopped() }
-            do { try box.fulfill(.success(body())) } catch { box.fulfill(.failure(error)) }
+            let outcome: Result<T, E>
+            do {
+                try outcome = .success(body())
+            } catch let error as E {
+                outcome = .failure(error)
+            } catch {
+                preconditionFailure("The typed worker threw an error outside its declared type.")
+            }
+            box.fulfill(outcome)
         }
         thread.name = name
         thread.stackSize = stackBytes
         thread.start()
-        return try box.wait().get()
+        return try box.wait()
     }
 }
 
@@ -173,13 +181,13 @@ final class StdKitCallExecutor: Sendable {
     }
 
     func submit<T: Sendable>(_ body: @escaping @Sendable () throws -> T) throws -> T {
-        let box = ResultBox<T>()
+        let box = ResultBox<T, any Error>()
         let priority = Task.currentPriority
         queue.push(lane: Self.lane(for: priority), quality: Self.quality(for: priority)) {
             do { try box.fulfill(.success(body())) } catch { box.fulfill(.failure(error)) }
         }
         signal.signal()
-        return try box.wait().get()
+        return try box.wait()
     }
 }
 

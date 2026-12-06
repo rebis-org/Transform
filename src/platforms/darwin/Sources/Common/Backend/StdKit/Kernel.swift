@@ -19,12 +19,16 @@ func kernelText(
 
     let bytes = unsafe UnsafeBufferPointer(start: pointer, count: length)
     if encoding == kernel_name_encoding(KERNEL_NAME_ENCODING_CP437) {
-        return unsafe CP437.decode(bytes)
+        return unsafe CP437.decode(bytes.span)
     }
-    if let text = unsafe String(bytes: bytes, encoding: .utf8) {
+    if #available(anyAppleOS 26.0, *) {
+        if let text = try? unsafe UTF8Span(validating: bytes.span) {
+            return String(copying: text)
+        }
+    } else if let text = unsafe String(bytes: bytes, encoding: .utf8) {
         return text
     }
-    return unsafe CP437.decode(bytes)
+    return unsafe CP437.decode(bytes.span)
 }
 
 private func fileSourceBox(_ user: UnsafeMutableRawPointer?) -> KernelDescriptorBox? {
@@ -163,8 +167,8 @@ private enum StaticEmptyBytes {
 }
 
 private func kernelOpenDeep<T: Sendable>(
-    _ body: @escaping @Sendable () -> T,
-) throws -> T {
+    _ body: @escaping @Sendable () throws(StdKitError) -> T,
+) throws(StdKitError) -> T {
     try DeepThread.run(
         name: "dev.rebis.transform.kernel.open",
         stackBytes: Int(clamping: StdKitExecutionPreferences.clampedWorkerStackBytes(
@@ -175,109 +179,13 @@ private func kernelOpenDeep<T: Sendable>(
 }
 
 enum KernelClient {
-    private static let openGrowthRounds = 5
-    private static let storedPayloadCeiling: UInt64 = 1 << 30
+    fileprivate static let openGrowthRounds = 5
+    fileprivate static let storedPayloadCeiling: UInt64 = 1 << 30
 
     enum Source {
         case image(Data)
         case file(URL)
         case volumes([Data])
-    }
-
-    static func open(
-        _ source: Source,
-        password: String?,
-        hint: kernel_format,
-        limit: UInt64 = 0,
-        extra: Int = 0,
-        context: inout OpaquePointer?,
-        scratch: inout UnsafeMutableRawPointer?,
-        volumes: inout UnsafeMutableBufferPointer<kernel_slice>?,
-        retained: inout [NSObject],
-    ) throws -> kernel_format? {
-        var capacity: Int
-        switch source {
-        case let .image(data):
-            capacity = (64 * 1_024) + (data.count / 2) + extra
-
-        case let .file(url):
-            try Emission.recover(at: url)
-            let size = try fileSize(at: url, limit: limit)
-            capacity = (64 * 1_024) + Int(clamping: size) + extra
-
-        case let .volumes(parts):
-            capacity = (64 * 1_024) + (parts[0].count * 2) + (8 * 1_024 * 1_024) + extra
-        }
-        capacity = max(capacity, 1)
-
-        var status = KERNEL_STATUS_INSUFFICIENT_CAPACITY
-        var format = KERNEL_FORMAT_UNKNOWN
-        var lastPeak = 0
-
-        for _ in 0 ..< openGrowthRounds where status == KERNEL_STATUS_INSUFFICIENT_CAPACITY {
-            guard let round = unsafe malloc(capacity) else { throw allocationFailure }
-
-            var newContext: OpaquePointer?
-            status = unsafe kernel_context_create(
-                kernel_arena(ptr: round.assumingMemoryBound(to: UInt8.self), capacity: capacity),
-                &newContext,
-            )
-            if status != KERNEL_STATUS_OK {
-                unsafe free(round)
-                break
-            }
-
-            var newVolumes: UnsafeMutableBufferPointer<kernel_slice>?
-            var newRetained: [NSObject] = []
-            let opened: (status: kernel_status, format: kernel_format)
-            do {
-                opened = try unsafe openRound(
-                    source,
-                    context: newContext,
-                    password: password,
-                    hint: hint,
-                    volumes: &newVolumes,
-                    retained: &newRetained,
-                )
-            } catch {
-                unsafe kernel_context_destroy(newContext)
-                unsafe free(round)
-                unsafe newVolumes?.deallocate()
-                throw error
-            }
-
-            status = opened.status
-            format = opened.format
-
-            if status == KERNEL_STATUS_INSUFFICIENT_CAPACITY {
-                lastPeak = unsafe kernel_context_workspace_peak(newContext)
-                unsafe kernel_context_destroy(newContext)
-                unsafe free(round)
-                unsafe newVolumes?.deallocate()
-                capacity = max(lastPeak + extra, capacity * 2)
-                continue
-            }
-            if status != KERNEL_STATUS_OK {
-                unsafe kernel_context_destroy(newContext)
-                unsafe free(round)
-                unsafe newVolumes?.deallocate()
-                if let refusal = try refuse(status: status, format: format, peak: lastPeak) {
-                    throw refusal
-                }
-                return nil
-            }
-
-            unsafe context = newContext
-            unsafe scratch = round
-            unsafe volumes = newVolumes
-            retained = newRetained
-            return opened.format
-        }
-
-        if let refusal = try refuse(status: status, format: format, peak: lastPeak) {
-            throw refusal
-        }
-        return nil
     }
 
     static func close(
@@ -290,7 +198,7 @@ enum KernelClient {
         unsafe volumes?.deallocate()
     }
 
-    private static func fileSize(at url: URL, limit: UInt64) throws -> UInt64 {
+    fileprivate static func fileSize(at url: URL, limit: UInt64) throws(StdKitError) -> UInt64 {
         var info = stat()
         let descriptor = openFile(url.fileSystemPath)
         guard descriptor >= 0 else {
@@ -311,14 +219,14 @@ enum KernelClient {
         return size
     }
 
-    private static func openRound(
+    fileprivate static func openRound(
         _ source: Source,
         context: OpaquePointer?,
         password: String?,
         hint: kernel_format,
         volumes: inout UnsafeMutableBufferPointer<kernel_slice>?,
         retained: inout [NSObject],
-    ) throws -> (status: kernel_status, format: kernel_format) {
+    ) throws(StdKitError) -> (status: kernel_status, format: kernel_format) {
         let box = unsafe KernelContextBox(context)
 
         switch source {
@@ -409,11 +317,11 @@ enum KernelClient {
         }
     }
 
-    private static func refuse(
+    fileprivate static func refuse(
         status: kernel_status,
         format: kernel_format,
         peak: Int = 0,
-    ) throws -> StdKitError? {
+    ) throws(StdKitError) -> StdKitError? {
         if status == KERNEL_STATUS_UNSUPPORTED || status == KERNEL_STATUS_INVALID_DATA,
            format == KERNEL_FORMAT_UNKNOWN {
             return nil
@@ -423,8 +331,11 @@ enum KernelClient {
             if status == KERNEL_STATUS_UNSUPPORTED {
                 return .passwordRequired()
             }
-            if status == KERNEL_STATUS_INTEGRITY_FAILURE || status == KERNEL_STATUS_INVALID_DATA {
+            if status == KERNEL_STATUS_INTEGRITY_FAILURE {
                 return .wrongPassword()
+            }
+            if status == KERNEL_STATUS_INVALID_DATA {
+                return .integrityFailure("The RAR data is damaged.")
             }
         }
 
@@ -434,7 +345,7 @@ enum KernelClient {
         throw kernelError(status, peak: peak)
     }
 
-    private static func withSecret<T>(
+    fileprivate static func withSecret<T>(
         _ password: String?,
         _ body: (kernel_slice) -> T,
     ) -> T {
@@ -523,27 +434,12 @@ extension KernelClient {
         _ data: Data,
         password: String? = nil,
         hint: kernel_format = KERNEL_FORMAT_UNKNOWN,
-    ) throws -> Listing? {
-        var context: OpaquePointer?
-        var scratch: UnsafeMutableRawPointer?
-        var volumes: UnsafeMutableBufferPointer<kernel_slice>?
-        var retained: [NSObject] = []
-        defer {
-            unsafe close(context: context, scratch: scratch, volumes: volumes)
-            _ = retained
+    ) throws(StdKitError) -> Listing? {
+        guard let session = try unsafe Session.open(.image(data), password: password, hint: hint) else {
+            return nil
         }
 
-        guard let format = try unsafe open(
-            .image(data),
-            password: password,
-            hint: hint,
-            context: &context,
-            scratch: &scratch,
-            volumes: &volumes,
-            retained: &retained,
-        ) else { return nil }
-
-        return try unsafe Listing(format: format, entries: entries(of: context))
+        return try unsafe Listing(format: session.format, entries: session.entries)
     }
 
     static func list(
@@ -551,57 +447,30 @@ extension KernelClient {
         password: String? = nil,
         hint: kernel_format = KERNEL_FORMAT_UNKNOWN,
         limit: UInt64,
-    ) throws -> Listing? {
-        var context: OpaquePointer?
-        var scratch: UnsafeMutableRawPointer?
-        var volumes: UnsafeMutableBufferPointer<kernel_slice>?
-        var retained: [NSObject] = []
-        defer {
-            unsafe close(context: context, scratch: scratch, volumes: volumes)
-            _ = retained
-        }
-
-        guard let format = try unsafe open(
+    ) throws(StdKitError) -> Listing? {
+        guard let session = try unsafe Session.open(
             .file(url),
             password: password,
             hint: hint,
             limit: limit,
-            context: &context,
-            scratch: &scratch,
-            volumes: &volumes,
-            retained: &retained,
         ) else { return nil }
 
-        return try unsafe Listing(format: format, entries: entries(of: context))
+        return try unsafe Listing(format: session.format, entries: session.entries)
     }
 
-    static func list(volumeParts parts: [Data]) throws -> Listing {
+    static func list(volumeParts parts: [Data]) throws(StdKitError) -> Listing {
         guard parts.count > 1 else {
             throw StdKitError.invalidCall("A volume set lists from its parts; \(parts.count) arrived.")
         }
-
-        var context: OpaquePointer?
-        var scratch: UnsafeMutableRawPointer?
-        var volumes: UnsafeMutableBufferPointer<kernel_slice>?
-        var retained: [NSObject] = []
-        defer {
-            unsafe close(context: context, scratch: scratch, volumes: volumes)
-            _ = retained
-        }
-
-        guard let format = try unsafe open(
+        guard let session = try unsafe Session.open(
             .volumes(parts),
             password: nil,
             hint: KERNEL_FORMAT_UNKNOWN,
-            context: &context,
-            scratch: &scratch,
-            volumes: &volumes,
-            retained: &retained,
         ) else {
             throw StdKitError.invalidData("The kernel declined the volume set.")
         }
 
-        return try unsafe Listing(format: format, entries: entries(of: context))
+        return try unsafe Listing(format: session.format, entries: session.entries)
     }
 
     static func readEntry(
@@ -609,26 +478,13 @@ extension KernelClient {
         ordinal: UInt64,
         ceiling: UInt64,
         context label: String,
-    ) throws -> Data? {
-        var context: OpaquePointer?
-        var scratch: UnsafeMutableRawPointer?
-        var volumes: UnsafeMutableBufferPointer<kernel_slice>?
-        var retained: [NSObject] = []
-        defer {
-            unsafe close(context: context, scratch: scratch, volumes: volumes)
-            _ = retained
-        }
-
-        guard try unsafe open(
+    ) throws(StdKitError) -> Data? {
+        guard let session = try unsafe Session.open(
             .image(data),
             password: nil,
             hint: KERNEL_FORMAT_UNKNOWN,
-            context: &context,
-            scratch: &scratch,
-            volumes: &volumes,
-            retained: &retained,
-        ) != nil else { return nil }
-        guard let view = unsafe entryView(context, ordinal: ordinal) else {
+        ) else { return nil }
+        guard let view = unsafe session.entryView(ordinal: ordinal) else {
             throw StdKitError.invalidData("\(label): the kernel has no entry at ordinal \(ordinal).")
         }
 
@@ -656,7 +512,7 @@ extension KernelClient {
         return unsafe Data(bytes: unsafe view.payload.ptr, count: unsafe view.payload.len)
     }
 
-    static func entries(of context: OpaquePointer?) throws -> [StdKitInspectedEntry] {
+    static func entries(of context: OpaquePointer?) throws(StdKitError) -> [StdKitInspectedEntry] {
         var probe = unsafe kernel_entry_page()
         let probed = unsafe kernel_page(context, &probe)
         guard probed == KERNEL_STATUS_OK else {
@@ -743,38 +599,190 @@ extension KernelClient {
 
         return unsafe view
     }
+}
 
-    static func canServe(
-        _ context: OpaquePointer?,
-        ordinal: Int,
-        expectName: String,
-        expectedSize: UInt64?,
-    ) -> UInt64? {
-        unsafe storedView(context, ordinal: ordinal, expectName: expectName, expectedSize: expectedSize)
-            .map { unsafe $0.entry.uncompressed_size }
-    }
+extension KernelClient {
+    @unsafe
+    final class Session: @unchecked Sendable {
+        let context: OpaquePointer?
+        let format: kernel_format
 
-    static func withStoredPayload(
-        _ context: OpaquePointer?,
-        ordinal: Int,
-        expectName: String,
-        expectedSize: UInt64?,
-        _ body: (Data) throws -> Void,
-    ) rethrows -> Bool {
-        guard let view = unsafe storedView(
-            context,
-            ordinal: ordinal,
-            expectName: expectName,
-            expectedSize: expectedSize,
-        ), let payload = unsafe view.payload.ptr
-        else { return false }
+        private let scratch: UnsafeMutableRawPointer?
+        private let volumes: UnsafeMutableBufferPointer<kernel_slice>?
+        private let source: Source
+        private let retained: [NSObject]
 
-        try body(unsafe Data(
-            bytesNoCopy: UnsafeMutableRawPointer(mutating: payload),
-            count: unsafe view.payload.len,
-            deallocator: .custom { _, _ in },
-        ))
-        return true
+        private init(
+            context: OpaquePointer?,
+            format: kernel_format,
+            scratch: UnsafeMutableRawPointer?,
+            volumes: UnsafeMutableBufferPointer<kernel_slice>?,
+            source: Source,
+            retained: [NSObject],
+        ) {
+            unsafe self.context = context
+            unsafe self.format = format
+            unsafe self.scratch = scratch
+            unsafe self.volumes = volumes
+            unsafe self.source = source
+            unsafe self.retained = retained
+        }
+
+        deinit {
+            unsafe KernelClient.close(context: context, scratch: scratch, volumes: volumes)
+        }
+
+        static func open(
+            _ source: Source,
+            password: String?,
+            hint: kernel_format,
+            limit: UInt64 = 0,
+            extra: Int = 0,
+        ) throws(StdKitError) -> Session? {
+            var capacity: Int
+            switch source {
+            case let .image(data):
+                capacity = (64 * 1_024) + (data.count / 2) + extra
+
+            case let .file(url):
+                try Emission.recover(at: url)
+                let size = try fileSize(at: url, limit: limit)
+                capacity = (64 * 1_024) + Int(clamping: size) + extra
+
+            case let .volumes(parts):
+                capacity = (64 * 1_024) + (parts[0].count * 2) + (8 * 1_024 * 1_024) + extra
+            }
+            capacity = max(capacity, 1)
+
+            var status = KERNEL_STATUS_INSUFFICIENT_CAPACITY
+            var format = KERNEL_FORMAT_UNKNOWN
+            var lastPeak = 0
+
+            for _ in 0 ..< openGrowthRounds where status == KERNEL_STATUS_INSUFFICIENT_CAPACITY {
+                guard let round = unsafe malloc(capacity) else { throw allocationFailure }
+
+                var newContext: OpaquePointer?
+                status = unsafe kernel_context_create(
+                    kernel_arena(ptr: round.assumingMemoryBound(to: UInt8.self), capacity: capacity),
+                    &newContext,
+                )
+                if status != KERNEL_STATUS_OK {
+                    unsafe free(round)
+                    break
+                }
+
+                var newVolumes: UnsafeMutableBufferPointer<kernel_slice>?
+                var newRetained: [NSObject] = []
+                let opened: (status: kernel_status, format: kernel_format)
+                do {
+                    opened = try unsafe openRound(
+                        source,
+                        context: newContext,
+                        password: password,
+                        hint: hint,
+                        volumes: &newVolumes,
+                        retained: &newRetained,
+                    )
+                } catch {
+                    unsafe kernel_context_destroy(newContext)
+                    unsafe free(round)
+                    unsafe newVolumes?.deallocate()
+                    throw error
+                }
+
+                status = opened.status
+                format = opened.format
+
+                if status == KERNEL_STATUS_INSUFFICIENT_CAPACITY {
+                    lastPeak = unsafe kernel_context_workspace_peak(newContext)
+                    unsafe kernel_context_destroy(newContext)
+                    unsafe free(round)
+                    unsafe newVolumes?.deallocate()
+                    let (peak, peakOverflow) = lastPeak.addingReportingOverflow(extra)
+                    let (doubled, doubleOverflow) = capacity.multipliedReportingOverflow(by: 2)
+                    capacity = max(
+                        peakOverflow ? Int.max : peak,
+                        doubleOverflow ? Int.max : doubled,
+                    )
+                    continue
+                }
+                if status != KERNEL_STATUS_OK {
+                    unsafe kernel_context_destroy(newContext)
+                    unsafe free(round)
+                    unsafe newVolumes?.deallocate()
+                    if let refusal = try refuse(status: status, format: format, peak: lastPeak) {
+                        throw refusal
+                    }
+                    return nil
+                }
+
+                return unsafe Session(
+                    context: newContext,
+                    format: opened.format,
+                    scratch: round,
+                    volumes: newVolumes,
+                    source: source,
+                    retained: newRetained,
+                )
+            }
+
+            if let refusal = try refuse(status: status, format: format, peak: lastPeak) {
+                throw refusal
+            }
+            return nil
+        }
+
+        var entries: [StdKitInspectedEntry] {
+            get throws(StdKitError) {
+                try unsafe KernelClient.entries(of: context)
+            }
+        }
+
+        func entryView(ordinal: UInt64) -> kernel_entry_view? {
+            unsafe KernelClient.entryView(context, ordinal: ordinal)
+        }
+
+        func storedView(
+            ordinal: Int,
+            expectName: String,
+            expectedSize: UInt64?,
+        ) -> kernel_entry_view? {
+            unsafe KernelClient.storedView(
+                context,
+                ordinal: ordinal,
+                expectName: expectName,
+                expectedSize: expectedSize,
+            )
+        }
+
+        func canServe(ordinal: Int, expectName: String, expectedSize: UInt64?) -> UInt64? {
+            unsafe storedView(
+                ordinal: ordinal,
+                expectName: expectName,
+                expectedSize: expectedSize,
+            ).map { unsafe $0.entry.uncompressed_size }
+        }
+
+        func withStoredPayload(
+            ordinal: Int,
+            expectName: String,
+            expectedSize: UInt64?,
+            _ body: (Data) throws -> Void,
+        ) rethrows -> Bool {
+            guard let view = unsafe storedView(
+                ordinal: ordinal,
+                expectName: expectName,
+                expectedSize: expectedSize,
+            ), let payload = unsafe view.payload.ptr
+            else { return false }
+
+            try body(unsafe Data(
+                bytesNoCopy: UnsafeMutableRawPointer(mutating: payload),
+                count: unsafe view.payload.len,
+                deallocator: .custom { _, _ in },
+            ))
+            return true
+        }
     }
 }
 
@@ -850,7 +858,7 @@ enum StdKitInspection {
         of container: ArchiveContainer,
         in data: Data,
         password: String? = nil,
-    ) throws -> [StdKitInspectedEntry] {
+    ) throws(StdKitError) -> [StdKitInspectedEntry] {
         let expected = container.kernelFormat
         let label = container.profileName
         guard let listing = try KernelClient.list(data, password: password, hint: expected),
@@ -867,7 +875,7 @@ enum StdKitInspection {
         openingFileAt url: URL,
         password: String? = nil,
         limit: UInt64,
-    ) throws -> [StdKitInspectedEntry] {
+    ) throws(StdKitError) -> [StdKitInspectedEntry] {
         let expected = container.kernelFormat
         let label = container.profileName
         guard let listing = try KernelClient.list(
@@ -882,68 +890,6 @@ enum StdKitInspection {
         }
 
         return listing.entries
-    }
-}
-
-enum KernelStoredBatch {
-    static func open(
-        archive: Data,
-        context: inout OpaquePointer?,
-        scratch: inout UnsafeMutableRawPointer?,
-        volumes: inout UnsafeMutableBufferPointer<kernel_slice>?,
-        retained: inout [NSObject],
-    ) -> Bool {
-        do {
-            return try unsafe KernelClient.open(
-                .image(archive),
-                password: nil,
-                hint: KERNEL_FORMAT_UNKNOWN,
-                context: &context,
-                scratch: &scratch,
-                volumes: &volumes,
-                retained: &retained,
-            ) != nil
-        } catch {
-            return false
-        }
-    }
-
-    static func close(
-        context: OpaquePointer?,
-        scratch: UnsafeMutableRawPointer?,
-        volumes: UnsafeMutableBufferPointer<kernel_slice>?,
-    ) {
-        unsafe KernelClient.close(context: context, scratch: scratch, volumes: volumes)
-    }
-
-    static func canServe(
-        _ context: OpaquePointer?,
-        ordinal: Int,
-        expectName: String,
-        expectedSize: UInt64?,
-    ) -> UInt64? {
-        unsafe KernelClient.canServe(
-            context,
-            ordinal: ordinal,
-            expectName: expectName,
-            expectedSize: expectedSize,
-        )
-    }
-
-    static func withPayload(
-        _ context: OpaquePointer?,
-        ordinal: Int,
-        expectName: String,
-        expectedSize: UInt64?,
-        _ body: (Data) throws -> Void,
-    ) rethrows -> Bool {
-        try unsafe KernelClient.withStoredPayload(
-            context,
-            ordinal: ordinal,
-            expectName: expectName,
-            expectedSize: expectedSize,
-            body,
-        )
     }
 }
 
@@ -967,12 +913,11 @@ private enum CP437 {
         0x00B0, 0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0, 0x00A0,
     ]
 
-    static func decode(_ bytes: UnsafeBufferPointer<UInt8>) -> String {
+    static func decode(_ bytes: Span<UInt8>) -> String {
         var result = ""
-        let count = bytes.count
-        result.reserveCapacity(count)
-        for index in 0 ..< count {
-            let byte = unsafe bytes[index]
+        result.reserveCapacity(bytes.count)
+        for index in 0 ..< bytes.count {
+            let byte = bytes[index]
             let value = byte < 0x80 ? UInt16(byte) : scalars[Int(byte) - 0x80]
             if let scalar = UnicodeScalar(UInt32(value)) {
                 result.unicodeScalars.append(scalar)

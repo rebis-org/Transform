@@ -226,8 +226,6 @@ private struct Handoff {
 
     func consume(_ requestIdentifier: String) throws -> ActionExtensionRequest {
         let key = Self.key(for: requestIdentifier)
-
-        defer { defaults.removeObject(forKey: key) }
         guard let data = defaults.data(forKey: key) else {
             throw TransportError.missingPayload
         }
@@ -246,6 +244,7 @@ private struct Handoff {
             throw TransportError.invalidPayload
         }
 
+        defaults.removeObject(forKey: key)
         return request
     }
 
@@ -304,7 +303,7 @@ private struct Handoff {
         let preference = StdKitExecutionPreferences.providerRequestMaxAge
         guard preference > 0 else { return false }
 
-        return now.timeIntervalSince(date) > max(preference, Self.minimumCleanupAge)
+        return now.timeIntervalSince(date) >= max(preference, Self.minimumCleanupAge)
     }
 
     private static func key(for requestIdentifier: String) -> String {

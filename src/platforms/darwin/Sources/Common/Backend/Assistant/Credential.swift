@@ -35,16 +35,20 @@ public enum AssistantCredential {
 
             let query = baseQuery(endpoint.origin)
             let data = Data(trimmed.utf8)
+            let accessible = Self.accessibleClass()
 
             let updateStatus = SecItemUpdate(
                 query as CFDictionary,
-                [kSecValueData as CFString: data] as CFDictionary,
+                [
+                    kSecValueData as CFString: data,
+                    kSecAttrAccessible as CFString: accessible,
+                ] as CFDictionary,
             )
             let status: OSStatus
             if updateStatus == errSecItemNotFound {
                 var item = query
                 item[kSecValueData as CFString] = data
-                item[kSecAttrAccessible as CFString] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+                item[kSecAttrAccessible as CFString] = accessible
                 status = SecItemAdd(item as CFDictionary, nil)
             } else {
                 status = updateStatus
@@ -57,6 +61,16 @@ public enum AssistantCredential {
 
         public static func remove(for endpoint: AssistantEndpoint) {
             SecItemDelete(baseQuery(endpoint.origin) as CFDictionary)
+        }
+
+        private static func accessibleClass() -> CFString {
+            switch SecurityPreferences.shared.taskPasswords {
+            case .afterFirstUnlock:
+                kSecAttrAccessibleAfterFirstUnlock
+
+            case .whenUnlockedThisDeviceOnly:
+                kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            }
         }
 
         private static func baseQuery(_ origin: String) -> [CFString: Any] {

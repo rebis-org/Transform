@@ -1,5 +1,6 @@
 public import Foundation
 import Macros
+import Substrate
 
 public enum EntryIndex {
     public enum Backend: String, Codable, CaseIterable, Sendable {
@@ -18,7 +19,7 @@ public enum EntryIndex {
 
     @MemberwiseInit
     public struct Hit: Equatable, Sendable, Identifiable {
-        public var id: String { "\(archive.fileSystemPath)#\(entryPath)" }
+        public var id: String { "\(archive.fileSystemPath)\u{0}\(entryPath)" }
         public let archive: URL
         public let entryPath: String
         public let isDirectory: Bool
@@ -27,6 +28,35 @@ public enum EntryIndex {
     public enum SearchOutcome: Equatable, Sendable {
         case hits([Hit])
         case invalidQuery
+    }
+
+    struct SearchRequest: Sendable {
+        var query: String
+        var limit: Int
+        var archives: [String]?
+
+        func admit(indexed: Set<String>) async -> Admission {
+            guard limit > 0,
+                  !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else { return .hits([]) }
+
+            if let archives, archives.isEmpty { return .hits([]) }
+            guard let plan = EntryQuery.plan(query) else { return .invalidQuery }
+
+            let live = await EntryIndex.liveArchivePaths(indexed)
+            let scope = archives.map(Set.init)
+            let allowed = scope.map { $0.intersection(live) } ?? live
+            guard !allowed.isEmpty else { return .hits([]) }
+
+            let filter = scope == nil && allowed == indexed ? nil : allowed.sorted()
+            return .run(plan: plan, allowed: allowed, filter: filter)
+        }
+    }
+
+    enum Admission: Sendable {
+        case hits([Hit])
+        case invalidQuery
+        case run(plan: EntryQuery.Plan, allowed: Set<String>, filter: [String]?)
     }
 
     static func liveArchivePaths(_ paths: Set<String>) async -> Set<String> {
@@ -115,7 +145,16 @@ public enum EntryIndex {
                 guard backend != self.backend else { return }
 
                 let groups = await store.dump()
-                guard await backendStore(backend).replaceAll(groups) else { return }
+                guard await backendStore(backend).replaceAll(groups) else {
+                    Logs.emit(
+                        "index.backend.select.failed",
+                        category: .app,
+                        level: .notice,
+                        message: "The destination index refused the migration",
+                        fields: ["backend": .text(backend.rawValue)],
+                    )
+                    return
+                }
 
                 selected.withLock { $0 = backend }
             }
@@ -131,7 +170,17 @@ public enum EntryIndex {
 
         public func replaceArchive(_ archive: URL, records: [Record]) async {
             await writes.withLock {
-                _ = await store.replaceArchive(archive, records: records)
+                let stored = await store.replaceArchive(archive, records: records)
+                guard stored else {
+                    Logs.emit(
+                        "index.archive.write.failed",
+                        category: .app,
+                        level: .notice,
+                        message: "The entry index refused an archive",
+                        fields: ["archive": .text(archive.fileSystemPath)],
+                    )
+                    return
+                }
             }
         }
 

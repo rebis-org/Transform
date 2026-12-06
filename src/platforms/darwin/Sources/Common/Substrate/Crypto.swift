@@ -15,7 +15,7 @@ public enum Hex: Sendable {
         -> String {
         let clamped = prefixLength.map { max($0, 0) }
         let shown: [UInt8] = clamped.map { Array(bytes.prefix(($0 + 1) / 2)) } ?? Array(bytes)
-        var text = [CChar](repeating: 0, count: kernel_codec_encoded_size(KERNEL_CODEC_HEX, shown.count))
+        var text = [UInt8](repeating: 0, count: kernel_codec_encoded_size(KERNEL_CODEC_HEX, shown.count))
         var used = 0
         let status = text.withUnsafeMutableBufferPointer { buffer in
             var out = unsafe kernel_out(ptr: buffer.baseAddress, capacity: buffer.count, used: 0)
@@ -31,7 +31,13 @@ public enum Hex: Sendable {
 
         let written = used
 
-        let hex = String(decoding: text[..<written].map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        let encoded = text[..<written]
+        let hex = if #available(anyAppleOS 26.0, *),
+                     let span = try? UTF8Span(validating: encoded.span) {
+            String(copying: span)
+        } else {
+            String(decoding: encoded, as: UTF8.self)
+        }
         return clamped.map { String(hex.prefix($0)) } ?? hex
     }
 

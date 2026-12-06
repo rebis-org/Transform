@@ -21,6 +21,7 @@ public final class CrashCollector: Sendable {
 
     private let gate = InstallGate()
     private let heartbeatSource = Locked<Task<Void, Never>?>(nil)
+    private let recordGate = Locked(())
     let reportWriteGate = Locked(false)
 
     private var container: URL {
@@ -76,11 +77,10 @@ public final class CrashCollector: Sendable {
             source?.cancel()
             source = nil
         }
-        guard gate.release() else { return }
-
         SignalRecorder.uninstall()
         MemoryRecorder.shared.uninstall()
         reportWriteGate.withLock { $0 = false }
+        _ = gate.release()
     }
 
     public func recordLaunch() {
@@ -120,24 +120,33 @@ public final class CrashCollector: Sendable {
         process: ProcessIdentity = .current,
         date: Date = Date(),
     ) {
-        do {
-            try ensureContainer()
-            FileTree.remove(pendingReportURL)
-            let pending = PendingFailure(
-                failure: failure,
-                process: process,
-                source: source,
-                capturedAt: date,
-                tail: Log.shared.diagnosticTail(),
-            )
-            try pending.writeAtomically(to: pendingReportURL)
-            Logs.emit(
-                "diagnostics.crash.recorded",
-                category: .diagnostics,
-                level: .error,
-                fields: ["exception": .text(failure.name)],
-            )
-        } catch {}
+        recordGate.withLock { _ in
+            do {
+                try ensureContainer()
+                let pending = PendingFailure(
+                    failure: failure,
+                    process: process,
+                    source: source,
+                    capturedAt: date,
+                    tail: Log.shared.diagnosticTail(),
+                )
+                try pending.writeAtomically(to: pendingReportURL)
+                Logs.emit(
+                    "diagnostics.crash.recorded",
+                    category: .diagnostics,
+                    level: .error,
+                    fields: ["exception": .text(failure.name)],
+                )
+            } catch {
+                Logs.emit(
+                    "diagnostics.crash.recordFailed",
+                    category: .diagnostics,
+                    level: .error,
+                    message: "A crash report could not be written",
+                    error: error,
+                )
+            }
+        }
     }
 
     private func readPersistedTail() -> DiagnosticTail {
@@ -149,7 +158,7 @@ public final class CrashCollector: Sendable {
     private func knownCrashes() -> [CrashIdentity] {
         CrashInbox.scan().compactMap { _, envelope in
             envelope.map {
-                CrashIdentity(process: nil, bundleID: nil, signal: nil, date: $0.timestamp)
+                CrashIdentity(process: nil, bundleID: nil, signal: $0.exception, date: $0.timestamp)
             }
         }
     }

@@ -199,7 +199,7 @@ public enum ReportCatalog {
     private static func entry(at directory: URL) -> ReportEntry? {
         guard let document = try? ReportDocument(
             serializedBytesAt: directory.appending(path: documentFileName, directoryHint: .notDirectory),
-        ) else { return nil }
+        ), document.schemaVersion <= schemaVersion else { return nil }
 
         return ReportEntry(id: directory.lastPathComponent, directory: directory, document: document)
     }

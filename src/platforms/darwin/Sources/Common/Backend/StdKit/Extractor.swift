@@ -312,30 +312,14 @@ public struct StdKitExtractor: Sendable {
             bytesCounter: Log.shared.meters.counter("engine.extract.bytes"),
         )
 
-        var kernelContext: OpaquePointer?
-        var kernelScratch: UnsafeMutableRawPointer?
-        var kernelVolumes: UnsafeMutableBufferPointer<kernel_slice>?
-        var kernelRetained: [NSObject] = []
-        let kernelReady: Bool = if volumes.isEmpty {
-            unsafe KernelStoredBatch.open(
-                archive: archive,
-                context: &kernelContext,
-                scratch: &kernelScratch,
-                volumes: &kernelVolumes,
-                retained: &kernelRetained,
+        let kernelSession: KernelClient.Session? = if volumes.isEmpty {
+            try? unsafe KernelClient.Session.open(
+                .image(archive),
+                password: nil,
+                hint: KERNEL_FORMAT_UNKNOWN,
             )
         } else {
-            false
-        }
-        defer {
-            if kernelReady {
-                unsafe KernelStoredBatch.close(
-                    context: kernelContext,
-                    scratch: kernelScratch,
-                    volumes: kernelVolumes,
-                )
-            }
-            _ = kernelRetained
+            nil
         }
         var state = ExtractionState()
 
@@ -350,8 +334,7 @@ public struct StdKitExtractor: Sendable {
             entries: entries,
             evaluator: evaluator,
             hasCredential: hasCredential,
-            kernelReady: kernelReady,
-            kernelContext: kernelContext,
+            kernelSession: kernelSession,
             context: context,
         )
 
@@ -448,8 +431,7 @@ public struct StdKitExtractor: Sendable {
                     entry: entry,
                     ordinal: ordinal,
                     components: components,
-                    kernelReady: kernelReady,
-                    kernelContext: kernelContext,
+                    kernelSession: kernelSession,
                     prefetched: prefetched,
                 )
             }
@@ -610,8 +592,7 @@ public struct StdKitExtractor: Sendable {
         entries: [StdKitInspectedEntry],
         evaluator: Exclusions.Evaluator,
         hasCredential: Bool,
-        kernelReady: Bool,
-        kernelContext: OpaquePointer?,
+        kernelSession: KernelClient.Session?,
         context: ExtractionContext,
     ) -> ReadEligibility {
         let execution = context.execution
@@ -629,8 +610,7 @@ public struct StdKitExtractor: Sendable {
                       ), !components.isEmpty
                 else { return nil }
 
-                if kernelReady, unsafe KernelStoredBatch.canServe(
-                    kernelContext,
+                if unsafe kernelSession?.canServe(
                     ordinal: ordinal,
                     expectName: entry.path,
                     expectedSize: entry.size,
@@ -781,8 +761,7 @@ public struct StdKitExtractor: Sendable {
         entry: StdKitInspectedEntry,
         ordinal: Int,
         components: [String],
-        kernelReady: Bool,
-        kernelContext: OpaquePointer?,
+        kernelSession: KernelClient.Session?,
         prefetched: Data?,
     ) throws {
         try requireSizeWithinCeiling(entry.size, path: entry.path, execution: context.execution)
@@ -813,15 +792,13 @@ public struct StdKitExtractor: Sendable {
                 )
             }
             written = 0
-        } else if kernelReady, unsafe KernelStoredBatch.canServe(
-            kernelContext,
+        } else if unsafe kernelSession?.canServe(
             ordinal: ordinal,
             expectName: entry.path,
             expectedSize: entry.size,
         ) != nil {
             try Self.publish(at: target) { staging in
-                let served = try unsafe KernelStoredBatch.withPayload(
-                    kernelContext,
+                let served = try unsafe kernelSession?.withStoredPayload(
                     ordinal: ordinal,
                     expectName: entry.path,
                     expectedSize: entry.size,
@@ -834,7 +811,7 @@ public struct StdKitExtractor: Sendable {
                         progressBase: progressBase,
                     )
                 }
-                guard served else {
+                guard served == true else {
                     throw StdKitError.invalidData("extract \(entry.path): the stored payload left the batch.")
                 }
             }

@@ -23,24 +23,46 @@ enum Retry {
         return grown
     }
 
-    struct Budget {
+    struct Budget: ~Copyable {
         private(set) var current: Int
         let ceiling: UInt64
+        private let totalRounds: Int
         private(set) var roundsLeft: Int
 
         init(initial: Int, ceiling: UInt64, rounds: Int) {
             current = initial
             self.ceiling = ceiling
-            roundsLeft = max(rounds, 0)
+            totalRounds = max(rounds, 0)
+            roundsLeft = totalRounds
         }
 
         var admitsAnotherRound: Bool {
             roundsLeft > 0
         }
 
+        var usedRounds: Int {
+            totalRounds - roundsLeft
+        }
+
         mutating func advance(required: UInt64) throws {
             roundsLeft -= 1
             current = try Retry.capacity(current: current, required: required, ceiling: ceiling)
+        }
+    }
+
+    static func drive<T>(
+        _ budget: inout Budget,
+        isRetryable: (StdKitError) -> Bool,
+        onAdvance: (Int, Int) -> Void = { _, _ in },
+        attempt: (Int) throws -> T,
+    ) throws -> T {
+        while true {
+            do {
+                return try attempt(budget.current)
+            } catch let error as StdKitError where isRetryable(error) && budget.admitsAnotherRound {
+                try budget.advance(required: error.required)
+                onAdvance(budget.current, budget.usedRounds)
+            }
         }
     }
 }
@@ -210,8 +232,21 @@ enum Envelope {
             ceiling: growth.maxBytes,
             rounds: growth.maxGrowthRounds,
         )
-        while true {
-            let capacity = budget.current
+        return try Retry.drive(
+            &budget,
+            isRetryable: { $0.code == .insufficientWorkspace },
+            onAdvance: { capacity, round in
+                Logs.emit(
+                    "engine.workspace.grown",
+                    category: .engine,
+                    level: .info,
+                    fields: [
+                        "capacity": .integer(Int64(capacity)),
+                        "round": .integer(Int64(round)),
+                    ],
+                )
+            },
+        ) { capacity in
             guard UInt64(capacity) <= growth.maxBytes else {
                 throw StdKitError.resourceLimit(
                     "\(context): workspace size \(capacity) exceeds the allocation ceiling.",
@@ -222,21 +257,7 @@ enum Envelope {
                 byteCount: capacity, alignment: 64,
             )
             defer { unsafe workspace.deallocate() }
-            do {
-                return try unsafe attempt(workspace, UInt64(capacity))
-            } catch let error as StdKitError
-                where error.code == .insufficientWorkspace && budget.admitsAnotherRound {
-                try budget.advance(required: error.required)
-                Logs.emit(
-                    "engine.workspace.grown",
-                    category: .engine,
-                    level: .info,
-                    fields: [
-                        "capacity": .integer(Int64(budget.current)),
-                        "round": .integer(Int64(growth.maxGrowthRounds - budget.roundsLeft)),
-                    ],
-                )
-            }
+            return try unsafe attempt(workspace, UInt64(capacity))
         }
     }
 
@@ -589,35 +610,29 @@ enum Envelope {
             ceiling: UInt64.max,
             rounds: 4,
         )
-        while true {
+        return try Retry.drive(
+            &budget,
+            isRetryable: { $0.code == .insufficientCapacity },
+        ) { tails in
             var parts: [Data]?
-            do {
-                let tails = budget.current
-                _ = try unsafe runResponse(
-                    plan: plan,
-                    sinkBuffer: sink,
-                    includeSink: true,
-                    context: context,
-                    execution: execution,
-                    children: { arena in
-                        unsafe Self.volumeTailNodes(arena, count: tails, capacity: Int(volumeSize))
-                    },
-                    read: { nodes, _ in
-                        parts = try unsafe partsFromSink(sink, tails: nodes, size: size, context: context)
-                    },
-                )
-                guard let parts else {
-                    throw StdKitError.internalFailure("\(context): the split write settled without parts.")
-                }
-
-                return parts
-            } catch let error as StdKitError {
-                guard error.code == .insufficientCapacity, budget.admitsAnotherRound else {
-                    throw error
-                }
-
-                try budget.advance(required: error.required)
+            _ = try unsafe runResponse(
+                plan: plan,
+                sinkBuffer: sink,
+                includeSink: true,
+                context: context,
+                execution: execution,
+                children: { arena in
+                    unsafe Self.volumeTailNodes(arena, count: tails, capacity: Int(volumeSize))
+                },
+                read: { nodes, _ in
+                    parts = try unsafe partsFromSink(sink, tails: nodes, size: size, context: context)
+                },
+            )
+            guard let parts else {
+                throw StdKitError.internalFailure("\(context): the split write settled without parts.")
             }
+
+            return parts
         }
     }
 
@@ -782,30 +797,39 @@ enum Envelope {
         var budget = Retry.Budget(
             initial: initialCapacity, ceiling: execution.effectiveMaxOutputAllocation, rounds: 3,
         )
-        while true {
-            let capacity = budget.current
-            guard UInt64(capacity) <= execution.effectiveMaxOutputAllocation else {
-                throw StdKitError.resourceLimit(
-                    "\(context): buffer size \(capacity) exceeds the allocation ceiling.",
+        do {
+            return try Retry.drive(
+                &budget,
+                isRetryable: {
+                    $0.code == .insufficientCapacity || $0.code == .insufficientWorkspace
+                },
+            ) { capacity in
+                guard UInt64(capacity) <= execution.effectiveMaxOutputAllocation else {
+                    throw StdKitError.resourceLimit(
+                        "\(context): buffer size \(capacity) exceeds the allocation ceiling.",
+                    )
+                }
+
+                let buffer = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: max(capacity, 1))
+                var transferred = false
+                defer {
+                    if !transferred {
+                        unsafe buffer.deallocate()
+                    }
+                }
+                let outcome = try unsafe execute(buffer)
+                _ = try check(outcome, context: context, reporting: false)
+                transferred = true
+                return try unsafe sinkDataTakingOwnership(
+                    buffer: buffer,
+                    outcome: outcome,
+                    capacity: capacity,
+                    context: context,
                 )
             }
-
-            let buffer = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: max(capacity, 1))
-            let outcome: StdKitCallOutcome
-            do {
-                outcome = try unsafe execute(buffer)
-                _ = try check(outcome, context: context)
-            } catch let error as StdKitError
-                where (error.code == .insufficientCapacity || error.code == .insufficientWorkspace)
-                && budget.admitsAnotherRound {
-                unsafe buffer.deallocate()
-                try budget.advance(required: error.required)
-                continue
-            } catch {
-                unsafe buffer.deallocate()
-                throw error
-            }
-            return try unsafe sinkDataTakingOwnership(buffer: buffer, outcome: outcome, capacity: capacity, context: context)
+        } catch {
+            report(error, context: context)
+            throw error
         }
     }
 

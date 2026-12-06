@@ -1,4 +1,5 @@
 public import Foundation
+import Macros
 
 public struct Listing: Sendable {
     @MemberwiseInit
@@ -7,7 +8,7 @@ public struct Listing: Sendable {
         public var ordinal: UInt64
     }
 
-    private struct Sum: Sendable {
+    fileprivate struct Sum: Sendable {
         private var total: UInt64 = 0
         private var known = false
         private var unknown = false
@@ -34,7 +35,7 @@ public struct Listing: Sendable {
         }
     }
 
-    private struct Record: Sendable {
+    fileprivate struct Record: Sendable {
         let path: String
         let name: String
         var isDirectory = false
@@ -44,6 +45,7 @@ public struct Listing: Sendable {
         var compressed = Sum()
         var modification: UInt64?
         var isHiddenPath = false
+        var children: [Int] = []
 
         mutating func accept(
             _ entry: StdKitListedEntry,
@@ -91,8 +93,10 @@ public struct Listing: Sendable {
         }
     }
 
-    private var records: [String: Record] = [:]
-    private var children: [String: [String]] = [:]
+    private var records: [Record] = [
+        Record(path: "", name: "", isDirectory: true),
+    ]
+    private var indexes: [String: Int] = ["": 0]
     private let containerArchiveData: Data?
     private let containerArchiveFormat: Format?
 
@@ -124,10 +128,12 @@ public struct Listing: Sendable {
         at pathComponents: [String],
         preferences: Entry.DisplayPreferences,
     ) -> [Entry] {
-        let records = (children[ArchivePath.join(pathComponents)] ?? []).compactMap {
-            records[$0]
-        }
-        return Self.finish(records, preferences: preferences)
+        guard let index = indexes[ArchivePath.join(pathComponents)] else { return [] }
+
+        return Self.finish(
+            records[index].children.map { records[$0] },
+            preferences: preferences,
+        )
     }
 
     public func nodes(
@@ -137,7 +143,7 @@ public struct Listing: Sendable {
         let ordering = sort.map {
             Sort.Order.tied($0, path: \Node.path)
         } ?? Sort.Order.natural(name: \Node.name, path: \Node.path)
-        return build(path: "", ordering: ordering, showsHiddenFiles: showsHiddenFiles)
+        return build(index: 0, ordering: ordering, showsHiddenFiles: showsHiddenFiles)
     }
 
     public static func rows(
@@ -145,23 +151,7 @@ public struct Listing: Sendable {
         at pathComponents: [String],
         preferences: Entry.DisplayPreferences,
     ) -> [Entry] {
-        let depth = pathComponents.count
-        let parent = ArchivePath.join(pathComponents)
-        var records: [String: Record] = [:]
-        for entry in listed {
-            let components = ArchivePath.components(of: entry.name)
-            guard components.count > depth,
-                  components.prefix(depth).elementsEqual(pathComponents)
-            else { continue }
-
-            let name = components[depth]
-            let path = parent.isEmpty ? name : parent + "/" + name
-            let exact = components.count == depth + 1
-            var record = records[path] ?? Record(path: path, name: name)
-            record.accept(entry, ordinal: nil, exact: exact, directory: entry.isDirectoryEntry)
-            records[path] = record
-        }
-        return finish(Array(records.values), preferences: preferences)
+        Self(from: listed).rows(at: pathComponents, preferences: preferences)
     }
 
     public static func pairs(
@@ -185,50 +175,49 @@ public struct Listing: Sendable {
         guard !components.isEmpty else { return }
 
         let directory = entry.isDirectoryEntry
-        var parent = ""
+        var parent = 0
         var path = ""
+        var hidden = false
         for (index, name) in components.enumerated() {
             path = path.isEmpty ? name : path + "/" + name
-            let hidden = parent.isEmpty
-                ? ArchiveEntryVisibility.isHiddenName(name)
-                : (records[parent]?.isHiddenPath ?? false) || ArchiveEntryVisibility.isHiddenName(name)
-            let existing = records[path]
-            if existing == nil {
-                children[parent, default: []].append(path)
+            hidden = hidden || ArchiveEntryVisibility.isHiddenName(name)
+            let current: Int
+            if let existing = indexes[path] {
+                current = existing
+            } else {
+                current = records.count
+                indexes[path] = current
+                records.append(Record(path: path, name: name, isHiddenPath: hidden))
+                records[parent].children.append(current)
             }
-            var record = existing ?? Record(path: path, name: name, isHiddenPath: hidden)
-            record.accept(
+            records[current].accept(
                 entry,
                 ordinal: ordinal,
                 exact: index == components.count - 1,
                 directory: directory,
             )
-            records[path] = record
-            parent = path
+            parent = current
         }
     }
 
+    fileprivate enum Projection {
+        case row
+        case node
+    }
+
     private func build(
-        path: String,
+        index: Int,
         ordering: (Node, Node) -> Bool,
         showsHiddenFiles: Bool,
     ) -> [Node] {
-        (children[path] ?? []).compactMap { child in
-            guard let record = records[child] else { return nil }
-
+        records[index].children.compactMap { child in
+            let record = records[child]
             if !showsHiddenFiles, record.isHiddenPath { return nil }
 
             return Node(
-                name: record.name,
-                path: record.path,
-                kind: record.lastExact?.kind,
-                isDirectory: record.isDirectory,
-                isHidden: ArchiveEntryVisibility.isHiddenName(record.name),
-                size: record.isDirectory ? nil : record.lastExact?.size,
-                compressedSize: record.isDirectory ? nil : record.lastExact?.compressedSize,
+                entry: record.entry(for: .node),
                 ordinal: record.isDirectory ? nil : record.ordinal,
-                modificationTime: record.isDirectory ? record.lastExact?.modificationTime : record.modification,
-                children: build(path: child, ordering: ordering, showsHiddenFiles: showsHiddenFiles),
+                children: build(index: child, ordering: ordering, showsHiddenFiles: showsHiddenFiles),
                 containerArchiveData: containerArchiveData,
                 containerArchiveFormat: containerArchiveFormat,
             )
@@ -240,18 +229,7 @@ public struct Listing: Sendable {
         _ records: [Record],
         preferences: Entry.DisplayPreferences,
     ) -> [Entry] {
-        let entries = records.map { record in
-            Entry(
-                path: record.path,
-                name: record.name,
-                kind: record.lastExact?.kind,
-                isDirectory: record.isDirectory,
-                isHidden: ArchiveEntryVisibility.isHiddenName(record.name),
-                size: record.isDirectory ? record.size.value : record.lastExact?.size,
-                compressedSize: record.isDirectory ? record.compressed.value : record.lastExact?.compressedSize,
-                modificationTime: record.modification,
-            )
-        }
+        let entries = records.map { $0.entry(for: .row) }
         let visible = preferences.showsHiddenFiles ? entries : entries.filter { !$0.isHidden }
         let ordering = Sort.Order.tied(
             Sort.Order.comparator(
@@ -269,6 +247,43 @@ public struct Listing: Sendable {
             by: preferences.groupsDirectoriesFirst
                 ? Sort.Order.groupingDirectoriesFirst(isDirectory: \.isDirectory, then: ordering)
                 : ordering,
+        )
+    }
+}
+
+extension Listing.Record {
+    func entry(for projection: Listing.Projection) -> Entry {
+        let projectedSize: UInt64? = switch projection {
+        case .row:
+            isDirectory ? size.value : lastExact?.size
+
+        case .node:
+            isDirectory ? nil : lastExact?.size
+        }
+        let projectedCompressedSize: UInt64? = switch projection {
+        case .row:
+            isDirectory ? compressed.value : lastExact?.compressedSize
+
+        case .node:
+            isDirectory ? nil : lastExact?.compressedSize
+        }
+        let projectedModificationTime: UInt64? = switch projection {
+        case .row:
+            modification
+
+        case .node:
+            isDirectory ? lastExact?.modificationTime : modification
+        }
+
+        return Entry(
+            path: path,
+            name: name,
+            kind: lastExact?.kind,
+            isDirectory: isDirectory,
+            isHidden: ArchiveEntryVisibility.isHiddenName(name),
+            size: projectedSize,
+            compressedSize: projectedCompressedSize,
+            modificationTime: projectedModificationTime,
         )
     }
 }

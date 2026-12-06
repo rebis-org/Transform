@@ -11,7 +11,7 @@ struct InitializerPlan {
     let assignments: [String]
     let access: AccessLevel
 
-    init(_ declaration: DeclarationFacts, policy: InitializerPolicy, access: AccessLevel = .public) throws {
+    init(_ declaration: DeclarationFacts, policy: InitializerPolicy, access: AccessLevel = .public) throws(Contract) {
         try declaration.requireIdentifiers()
         var parameters: [String] = []
         var assignments: [String] = []
@@ -64,7 +64,7 @@ public struct ClientMacro: MemberMacro {
         providingMembersOf declaration: some DeclGroupSyntax,
         conformingTo _: [TypeSyntax],
         in _: some MacroExpansionContext,
-    ) throws -> [DeclSyntax] {
+    ) throws(Contract) -> [DeclSyntax] {
         try [Emit.declaration(InitializerPlan(DeclarationFacts(declaration), policy: .client).text)]
     }
 }
@@ -75,7 +75,7 @@ public struct MemberwiseInitMacro: MemberMacro {
         providingMembersOf declaration: some DeclGroupSyntax,
         conformingTo _: [TypeSyntax],
         in _: some MacroExpansionContext,
-    ) throws -> [DeclSyntax] {
+    ) throws(Contract) -> [DeclSyntax] {
         let name = try AttributeArguments(node).string("access") ?? "public"
         guard let access = AccessLevel(rawValue: name), access != .open else {
             throw Contract.invalidAccess(name)
@@ -95,7 +95,7 @@ public struct MemberwiseEquatableMacro: MemberMacro {
         providingMembersOf declaration: some DeclGroupSyntax,
         conformingTo _: [TypeSyntax],
         in context: some MacroExpansionContext,
-    ) throws -> [DeclSyntax] {
+    ) throws(Contract) -> [DeclSyntax] {
         let facts = DeclarationFacts(declaration)
         try facts.requireIdentifiers()
         guard facts.kind.isStruct || facts.kind.isClass else { throw Contract.memberwiseNotStructOrClass }
@@ -150,7 +150,7 @@ public struct CaseIdentifiableMacro: MemberMacro {
         providingMembersOf declaration: some DeclGroupSyntax,
         conformingTo _: [TypeSyntax],
         in _: some MacroExpansionContext,
-    ) throws -> [DeclSyntax] {
+    ) throws(Contract) -> [DeclSyntax] {
         let facts = DeclarationFacts(declaration)
         guard facts.kind.isEnum else { throw Contract.caseNotEnum }
         guard facts.inherited.contains("Identifiable") else { throw Contract.caseNeedsIdentifiable }
@@ -173,7 +173,7 @@ public struct TransitionTableMacro: MemberMacro {
         providingMembersOf declaration: some DeclGroupSyntax,
         conformingTo _: [TypeSyntax],
         in context: some MacroExpansionContext,
-    ) throws -> [DeclSyntax] {
+    ) throws(Contract) -> [DeclSyntax] {
         let types = AttributeFacts(node).genericArguments
         guard types.count == 2 else { throw Contract.transitionNeedsTypeArguments }
 

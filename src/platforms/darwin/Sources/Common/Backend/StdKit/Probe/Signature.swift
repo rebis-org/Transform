@@ -2,8 +2,8 @@ public import Foundation
 
 public enum Signature {
     public static func format(from data: Data) -> Format? {
-        let bytes = [UInt8](data.prefix(window))
-        return MagicSignature.table.first { $0.matches(bytes) }?.format
+        let view = data.span.extracting(first: window)
+        return MagicSignature.table.first { $0.matches(view) }?.format
     }
 
     public static let window = MagicSignature.table.map(\.reach).max() ?? 0
@@ -46,7 +46,12 @@ private struct MagicSignature {
         Self(offset: 0, magic: [0x04, 0x22, 0x4D, 0x18], format: .lz4),
     ]
 
-    func matches(_ bytes: [UInt8]) -> Bool {
-        magic.elementsEqual(bytes.dropFirst(offset).prefix(magic.count))
+    func matches(_ bytes: Span<UInt8>) -> Bool {
+        guard bytes.count >= reach else { return false }
+
+        for index in magic.indices where bytes[offset + index] != magic[index] {
+            return false
+        }
+        return true
     }
 }

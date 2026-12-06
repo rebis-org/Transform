@@ -69,15 +69,15 @@ public struct FoundationVolume: Volume {
         var metadata = stat()
         guard unsafe Darwin.lstat(path.string, &metadata) == 0 else { return nil }
 
-        switch metadata.st_mode & S_IFMT {
+        return switch metadata.st_mode & S_IFMT {
         case S_IFLNK:
-            return .symlink
+            .symlink
 
         case S_IFDIR:
-            return .directory
+            .directory
 
         default:
-            return .file
+            .file
         }
     }
 

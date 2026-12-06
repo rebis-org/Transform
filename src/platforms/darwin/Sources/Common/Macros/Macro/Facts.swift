@@ -241,7 +241,7 @@ struct AttributeArguments {
     var first: ExprSyntax? { elements.first?.expression }
     var tail: [ExprSyntax] { elements.dropFirst().map(\.expression) }
 
-    func string(_ label: String?) throws -> String? {
+    func string(_ label: String?) throws(Contract) -> String? {
         let argument = label.map { value in elements.first { $0.label?.text == value } }
             ?? elements.first { $0.label == nil }
         guard let argument else { return nil }
@@ -252,7 +252,7 @@ struct AttributeArguments {
         return literal
     }
 
-    func bool(_ label: String) throws -> Bool {
+    func bool(_ label: String) throws(Contract) -> Bool {
         guard let argument = elements.first(where: { $0.label?.text == label }) else {
             guard elements.isEmpty else { throw Contract.unexpectedAttributeArgument(label) }
 
@@ -463,7 +463,7 @@ struct DeclarationFacts {
     var isPreferenceDomain: Bool { kind.isClass && isFinal && hasMainActor }
     var inheritsObservation: Bool { inherited.contains("Observable") }
 
-    func requireIdentifiers() throws {
+    func requireIdentifiers() throws(Contract) {
         for member in members where member.name == nil {
             throw Contract.nonIdentifierPattern(member.pattern.text)
         }

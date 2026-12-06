@@ -200,15 +200,15 @@ extension StdKitClient {
         source: Data,
         execution: StdKitExecutionPreferences,
     ) throws -> Data {
-        guard container.isComposedTar else { return source }
+        guard container.isComposedTar, let codec = container.wrapping?.codec else { return source }
 
-        if let cached = listingCache.value(for: source) { return cached }
+        if let cached = listingCache.value(for: source, codec: codec) { return cached }
         let decoded = try container.listingData(
             from: source,
             decompression: .init(),
             execution: execution,
         )
-        listingCache.insert(decoded, for: source)
+        listingCache.insert(decoded, for: source, codec: codec)
         return decoded
     }
 }
