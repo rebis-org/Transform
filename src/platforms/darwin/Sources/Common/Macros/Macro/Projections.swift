@@ -8,7 +8,7 @@ public struct PreferenceKeysMacro: MemberMacro {
         providingMembersOf declaration: some DeclGroupSyntax,
         conformingTo _: [TypeSyntax],
         in context: some MacroExpansionContext,
-    ) throws -> [DeclSyntax] {
+    ) throws(Contract) -> [DeclSyntax] {
         guard let prefix = try? AttributeArguments(node).string("namePrefix") else {
             throw Contract.keysNeedsPrefix
         }
@@ -70,7 +70,7 @@ public struct PreferenceDomainMacro: MemberMacro {
         providingMembersOf declaration: some DeclGroupSyntax,
         conformingTo _: [TypeSyntax],
         in _: some MacroExpansionContext,
-    ) throws -> [DeclSyntax] {
+    ) throws(Contract) -> [DeclSyntax] {
         let generatesProjection = try AttributeArguments(node).bool("projection")
         let facts = DeclarationFacts(declaration)
         try facts.requireIdentifiers()
@@ -119,13 +119,14 @@ public struct PreferenceDomainMacro: MemberMacro {
                 throw Contract.domainProjectionNeedsStruct
             }
 
-            let fields = try keys.map { key -> String in
+            var fields: [String] = []
+            for key in keys {
                 guard let valueType = key.valueType else {
                     throw Contract.domainUnreadableValueType(key.name)
                 }
 
                 let storage = key.isSynthesized ? "" : "@StorageKey(Key.\(key.reference)) "
-                return "\(storage)public var \(key.name): \(valueType) = Key.\(key.reference).defaultValue"
+                fields.append("\(storage)public var \(key.name): \(valueType) = Key.\(key.reference).defaultValue")
             }
             planned.append(GeneratedDeclaration(
                 "Projection",
@@ -154,7 +155,7 @@ extension ObservablePreferenceDomainMacro: MemberMacro {
         providingMembersOf declaration: some DeclGroupSyntax,
         conformingTo _: [TypeSyntax],
         in _: some MacroExpansionContext,
-    ) throws -> [DeclSyntax] {
+    ) throws(Contract) -> [DeclSyntax] {
         let facts = DeclarationFacts(declaration)
         try facts.requireIdentifiers()
         guard facts.isPreferenceDomain else {

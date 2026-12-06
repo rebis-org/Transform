@@ -95,29 +95,16 @@ enum KernelRewrite {
         extra: Int = 0,
         _ body: (OpaquePointer?) throws -> T,
     ) throws -> T {
-        var context: OpaquePointer?
-        var scratch: UnsafeMutableRawPointer?
-        var volumes: UnsafeMutableBufferPointer<kernel_slice>?
-        var retained: [NSObject] = []
-        defer {
-            unsafe KernelClient.close(context: context, scratch: scratch, volumes: volumes)
-            _ = retained
-        }
-
-        guard try unsafe KernelClient.open(
+        guard let session = try unsafe KernelClient.Session.open(
             .image(data),
             password: password,
             hint: KERNEL_FORMAT_UNKNOWN,
             extra: extra,
-            context: &context,
-            scratch: &scratch,
-            volumes: &volumes,
-            retained: &retained,
-        ) != nil else {
+        ) else {
             throw StdKitError.invalidData("The kernel declined the container.")
         }
 
-        return try unsafe body(context)
+        return try unsafe body(session.context)
     }
 
     static func rewrite(_ data: Data, password: String? = nil, edits: [Edit]) throws -> Data {

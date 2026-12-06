@@ -86,7 +86,7 @@ public struct AssistantEndpoint: Equatable, Sendable {
     static func isLoopbackHost(_ host: String) -> Bool {
         var ipv4 = in_addr()
         if unsafe inet_pton(AF_INET, host, &ipv4) == 1 {
-            return ipv4.s_addr & 0xFF == 127
+            return UInt32(bigEndian: ipv4.s_addr) >> 24 == 127
         }
         var ipv6 = in6_addr()
         if unsafe inet_pton(AF_INET6, host, &ipv6) == 1 {

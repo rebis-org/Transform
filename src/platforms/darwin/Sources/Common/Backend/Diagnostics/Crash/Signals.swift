@@ -9,7 +9,42 @@ enum SignalRecorder {
     static let tailFileName = "tail.binpb"
 
     private static let maximumStoreBytes = 64 << 10
-    private static let handledSignals: [Int32] = [SIGILL, SIGABRT, SIGSEGV, SIGBUS, SIGFPE, SIGTRAP]
+
+    private static func handledSignal(at index: Int) -> Int32 {
+        switch index {
+        case 0:
+            SIGILL
+
+        case 1:
+            SIGABRT
+
+        case 2:
+            SIGSEGV
+
+        case 3:
+            SIGBUS
+
+        case 4:
+            SIGFPE
+
+        default:
+            SIGTRAP
+        }
+    }
+
+    private static func forEachHandledSignal(_ body: (Int32) -> Void) {
+        if #available(anyAppleOS 26.0, *) {
+            let signals: InlineArray<6, Int32> = InlineArray { handledSignal(at: $0) }
+            for index in signals.indices {
+                body(signals[index])
+            }
+        } else {
+            for index in 0 ..< 6 {
+                body(handledSignal(at: index))
+            }
+        }
+    }
+
     private static let digits = Array("0123456789ABCDEF".utf8)
 
     nonisolated(unsafe) private static var state: State?
@@ -128,7 +163,7 @@ enum SignalRecorder {
         unsafe action.__sigaction_u.__sa_handler = handler
         action.sa_mask = sigset_t()
         action.sa_flags = SA_RESETHAND | SA_ONSTACK
-        for number in handledSignals {
+        forEachHandledSignal { number in
             _ = withUnsafePointer(to: &action) { pointer in
                 unsafe sigaction(number, pointer, nil)
             }
@@ -156,7 +191,7 @@ enum SignalRecorder {
         unsafe action.__sigaction_u.__sa_handler = SIG_DFL
         action.sa_mask = sigset_t()
         action.sa_flags = 0
-        for number in handledSignals {
+        forEachHandledSignal { number in
             _ = withUnsafePointer(to: &action) { pointer in
                 unsafe sigaction(number, pointer, nil)
             }
@@ -165,6 +200,19 @@ enum SignalRecorder {
 
         unsafe state = nil
         _ = unsafe close(current.descriptor)
+
+        var disabled = unsafe stack_t()
+        unsafe disabled.ss_flags = SS_DISABLE
+        _ = unsafe sigaltstack(&disabled, nil)
+        if let stack = unsafe alternateStack {
+            unsafe alternateStack = nil
+            unsafe stack.deallocate()
+        }
+        if let storage = unsafe current.vectors[0].iov_base {
+            unsafe storage.deallocate()
+        }
+        unsafe current.vectors.deinitialize(count: 5)
+        unsafe current.vectors.deallocate()
     }
 
     static var isInstalled: Bool {

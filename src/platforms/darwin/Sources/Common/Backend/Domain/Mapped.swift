@@ -51,30 +51,29 @@ extension EntryIndex {
         }
 
         public func search(_ query: String, limit: Int = 100, archives: [String]? = nil) async -> SearchOutcome {
-            guard limit > 0,
-                  !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            else { return .hits([]) }
+            let image = loaded()
+            let request = EntryIndex.SearchRequest(query: query, limit: limit, archives: archives)
+            switch await request.admit(indexed: image?.archivePaths ?? []) {
+            case let .hits(hits):
+                return .hits(hits)
 
-            if let archives, archives.isEmpty { return .hits([]) }
-            guard let plan = EntryQuery.plan(query) else { return .invalidQuery }
-            guard let image = loaded() else { return .hits([]) }
+            case .invalidQuery:
+                return .invalidQuery
 
-            let all = Set(groups().map(\.archive.fileSystemPath))
-            let live = await EntryIndex.liveArchivePaths(all)
-            let scope = archives.map(Set.init)
-            let allowed = scope.map { $0.intersection(live) } ?? live
-            guard !allowed.isEmpty else { return .hits([]) }
+            case let .run(plan, allowed, _):
+                guard let image else { return .hits([]) }
 
-            let matches = image.hits(for: plan, limit: limit, allowed: allowed)
-            guard !Task.isCancelled else { return .hits([]) }
+                let matches = image.hits(for: plan, limit: limit, allowed: allowed)
+                guard !Task.isCancelled else { return .hits([]) }
 
-            return .hits(matches.map { hit in
-                Hit(
-                    archive: hit.archive,
-                    entryPath: hit.path,
-                    isDirectory: hit.isDirectory,
-                )
-            })
+                return .hits(matches.map { hit in
+                    Hit(
+                        archive: hit.archive,
+                        entryPath: hit.path,
+                        isDirectory: hit.isDirectory,
+                    )
+                })
+            }
         }
 
         private func groups() -> [(archive: URL, records: [Record])] {

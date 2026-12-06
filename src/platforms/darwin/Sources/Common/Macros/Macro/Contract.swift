@@ -2,7 +2,7 @@ import SwiftDiagnostics
 import SwiftSyntax
 import SwiftSyntaxMacros
 
-enum Contract: Error, CustomStringConvertible {
+public enum Contract: Error, CustomStringConvertible {
     case keysNeedsPrefix
     case groupedNonKey(member: String, group: String)
     case groupNameShape(String)
@@ -44,7 +44,7 @@ enum Contract: Error, CustomStringConvertible {
     case unexpectedAttributeArgument(String)
     case invalidAccess(String)
 
-    var description: String {
+    public var description: String {
         switch self {
         case .keysNeedsPrefix:
             "PreferenceKeys requires a namePrefix string literal."

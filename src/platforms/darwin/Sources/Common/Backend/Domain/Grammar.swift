@@ -494,12 +494,12 @@ extension EntryQuery {
         case "today":
             guard let start = dayStart(0), let tomorrow = dayStart(1) else { return nil }
 
-            return EntryRange(lower: start, upper: tomorrow - 1)
+            return EntryRange(lower: start, upper: tomorrow > 0 ? tomorrow - 1 : 0)
 
         case "yesterday":
             guard let start = dayStart(-1), let today = dayStart(0) else { return nil }
 
-            return EntryRange(lower: start, upper: today - 1)
+            return EntryRange(lower: start, upper: today > 0 ? today - 1 : 0)
 
         case "thisweek":
             return span(.weekOfYear, 0)

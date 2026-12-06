@@ -18,12 +18,16 @@ enum Emit {
 
     static func stringLiteral(_ value: String) -> String { String(reflecting: value) }
 
-    static func resolve(_ planned: [GeneratedDeclaration], declared: Set<String>) throws -> [DeclSyntax] {
-        try planned.compactMap { row in
-            guard declared.contains(row.name) else { return declaration(row.text) }
-            guard !row.required else { throw Contract.declaredRequiredMember(row.name) }
+    static func resolve(_ planned: [GeneratedDeclaration], declared: Set<String>) throws(Contract) -> [DeclSyntax] {
+        var declarations: [DeclSyntax] = []
+        for row in planned {
+            if declared.contains(row.name) {
+                if row.required { throw Contract.declaredRequiredMember(row.name) }
+                continue
+            }
 
-            return nil
+            declarations.append(declaration(row.text))
         }
+        return declarations
     }
 }

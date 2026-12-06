@@ -292,29 +292,14 @@ extension SpanRef {
     }
 }
 
+@MemberwiseInit
 public struct Event: Sendable {
     public let name: String
     public let level: Level
-    public let message: String
-    public let fields: Fields
-    public let location: Location
-    public let span: SpanRef?
-
-    public init(
-        name: String,
-        level: Level,
-        message: String = "",
-        fields: Fields = [:],
-        location: Location = Location(),
-        span: SpanRef? = nil,
-    ) {
-        self.name = name
-        self.level = level
-        self.message = message
-        self.fields = fields
-        self.location = location
-        self.span = span
-    }
+    public private(set) var message: String = ""
+    public private(set) var fields: Fields = [:]
+    public private(set) var location: Location = .init()
+    public private(set) var span: SpanRef?
 
     public var renderedMessage: String {
         if message.isEmpty { name } else { message }

@@ -138,7 +138,7 @@ extension EntryIndex {
             onlyUnclassified: Bool,
         ) {
             let selection = onlyUnclassified
-                ? "SELECT id, text FROM names WHERE types IS NULL"
+                ? "SELECT id, text FROM names WHERE types IS NULL OR types = 0"
                 : "SELECT id, text FROM names"
             guard let read = database.prepare(selection) else { return }
 
@@ -200,6 +200,20 @@ extension EntryIndex {
             guard let database = openConnection() else { return false }
 
             database.exec("BEGIN IMMEDIATE")
+            guard replaceArchive(archive, records: records, in: database) else {
+                database.exec("ROLLBACK")
+                return false
+            }
+
+            return database.exec("COMMIT")
+        }
+
+        @discardableResult
+        private func replaceArchive(
+            _ archive: URL,
+            records: [Record],
+            in database: SQLiteDatabase,
+        ) -> Bool {
             if indexed, let zone = database.prepare(
                 "DELETE FROM entry_search WHERE rowid IN (SELECT rowid FROM entries WHERE archive = ?)",
             ) {
@@ -209,10 +223,7 @@ extension EntryIndex {
             let indexedRow: SQLiteStatement? = indexed
                 ? database.prepare("INSERT INTO entry_search (rowid, path, name) VALUES (?, ?, ?)")
                 : nil
-            if indexed, indexedRow == nil {
-                database.exec("ROLLBACK")
-                return false
-            }
+            if indexed, indexedRow == nil { return false }
             guard let deletion = database.prepare("DELETE FROM entries WHERE archive = ?"),
                   let insertion = database.prepare(
                       """
@@ -228,10 +239,7 @@ extension EntryIndex {
                       VALUES (?, ?, ?, ?, ?, ?)
                       """,
                   )
-            else {
-                database.exec("ROLLBACK")
-                return false
-            }
+            else { return false }
 
             deletion.bind(text: archive.fileSystemPath, at: 1)
             deletion.step()
@@ -277,7 +285,7 @@ extension EntryIndex {
             }
 
             database.exec("DELETE FROM names WHERE id NOT IN (SELECT name_id FROM entries)")
-            return database.exec("COMMIT")
+            return true
         }
 
         @discardableResult
@@ -293,12 +301,17 @@ extension EntryIndex {
 
         @discardableResult
         public func replaceAll(_ groups: [(archive: URL, records: [Record])]) -> Bool {
-            guard removeAll() else { return false }
+            guard let database = openConnection() else { return false }
 
-            for group in groups where !replaceArchive(group.archive, records: group.records) {
+            database.exec("BEGIN IMMEDIATE")
+            database.exec("DELETE FROM entries")
+            database.exec("DELETE FROM names")
+            database.exec("DELETE FROM entry_search")
+            for group in groups where !replaceArchive(group.archive, records: group.records, in: database) {
+                database.exec("ROLLBACK")
                 return false
             }
-            return true
+            return database.exec("COMMIT")
         }
 
         func pooledNameCount() -> Int {
@@ -349,35 +362,32 @@ extension EntryIndex {
         }
 
         public func search(_ query: String, limit: Int = 100, archives: [String]? = nil) async -> SearchOutcome {
-            guard limit > 0,
-                  !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            else { return .hits([]) }
-
-            if let archives, archives.isEmpty { return .hits([]) }
-            guard let plan = EntryQuery.plan(query) else { return .invalidQuery }
             guard let database = openConnection() else { return .hits([]) }
 
-            let indexedArchives = Self.distinctArchives(database)
-            let live = await EntryIndex.liveArchivePaths(indexedArchives)
-            let scope = archives.map(Set.init)
-            let allowed = scope.map { $0.intersection(live) } ?? live
-            guard !allowed.isEmpty else { return .hits([]) }
+            let request = EntryIndex.SearchRequest(query: query, limit: limit, archives: archives)
+            switch await request.admit(indexed: Self.distinctArchives(database)) {
+            case let .hits(hits):
+                return .hits(hits)
 
-            database.watchCancellation(every: 512)
-            defer { database.stopWatchingCancellation() }
+            case .invalidQuery:
+                return .invalidQuery
 
-            let filter = scope == nil && allowed == indexedArchives ? nil : allowed.sorted()
-            let predicate = Self.predicate(for: plan, archives: filter)
-            if indexed, let phrase = plan.phrase {
-                let cap = limit > Int.max / 4 ? Int.max : max(limit * 4, 64)
-                let candidates = Self.candidateCount(database, phrase: phrase, cap: cap)
-                if candidates == 0 { return .hits([]) }
+            case let .run(plan, _, filter):
+                database.watchCancellation(every: 512)
+                defer { database.stopWatchingCancellation() }
 
-                if candidates < cap {
-                    return .hits(Self.matches(database, predicate: predicate, phrase: phrase, limit: limit))
+                let predicate = Self.predicate(for: plan, archives: filter)
+                if indexed, let phrase = plan.phrase {
+                    let cap = limit > Int.max / 4 ? Int.max : max(limit * 4, 64)
+                    let candidates = Self.candidateCount(database, phrase: phrase, cap: cap)
+                    if candidates == 0 { return .hits([]) }
+
+                    if candidates < cap {
+                        return .hits(Self.matches(database, predicate: predicate, phrase: phrase, limit: limit))
+                    }
                 }
+                return .hits(Self.matches(database, predicate: predicate, phrase: nil, limit: limit))
             }
-            return .hits(Self.matches(database, predicate: predicate, phrase: nil, limit: limit))
         }
 
         private static func distinctArchives(_ database: SQLiteDatabase) -> Set<String> {

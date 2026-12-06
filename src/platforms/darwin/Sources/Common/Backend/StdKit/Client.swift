@@ -21,21 +21,27 @@ final class TarCache: Sendable {
     private static let cacheLimit = 4
 
     private struct State: Sendable {
-        var order: [SourceIdentity] = []
-        var entries: [SourceIdentity: (source: Data, decoded: Data)] = [:]
+        var order: [CacheKey] = []
+        var entries: [CacheKey: (source: Data, decoded: Data)] = [:]
     }
 
     private let state = Locked(State())
 
-    func value(for source: Data) -> Data? {
-        guard let key = SourceIdentity(source) else { return nil }
+    func value(for source: Data, codec: StdKitCompressionCodec) -> Data? {
+        guard let identity = SourceIdentity(source) else { return nil }
 
-        return state.withLock { $0.entries[key]?.decoded }
+        let key = CacheKey(identity: identity, codec: codec)
+        return state.withLock { state in
+            guard let entry = state.entries[key], entry.source == source else { return nil }
+
+            return entry.decoded
+        }
     }
 
-    func insert(_ decoded: Data, for source: Data) {
-        guard let key = SourceIdentity(source) else { return }
+    func insert(_ decoded: Data, for source: Data, codec: StdKitCompressionCodec) {
+        guard let identity = SourceIdentity(source) else { return }
 
+        let key = CacheKey(identity: identity, codec: codec)
         state.withLock { state in
             state.entries[key] = (source, decoded)
             state.order.removeAll { $0 == key }
@@ -44,6 +50,11 @@ final class TarCache: Sendable {
                 state.entries.removeValue(forKey: state.order.removeFirst())
             }
         }
+    }
+
+    private struct CacheKey: Hashable {
+        let identity: SourceIdentity
+        let codec: StdKitCompressionCodec
     }
 }
 

@@ -108,6 +108,7 @@ public struct Capabilities: Equatable, Sendable {
                     disclosure: capability.disclosure,
                     workflows: freeWorkflows,
                     createConstraint: freeWorkflows.contains(.archive) ? capability.createConstraint : nil,
+                    notes: capability.notes,
                     gateNote: .paidPartial,
                 )
             },

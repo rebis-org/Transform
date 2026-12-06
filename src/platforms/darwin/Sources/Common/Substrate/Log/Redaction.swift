@@ -28,14 +28,14 @@ public enum Redactor {
                   let value = value.publicValue
             else { continue }
 
-            switch value {
+            safe[key] = switch value {
             case let .text(text):
-                safe[key] = .text(locationKeyParts.contains(where: name.contains)
+                .text(locationKeyParts.contains(where: name.contains)
                     ? maskedLocation(text)
                     : scrub(text))
 
             default:
-                safe[key] = value
+                value
             }
         }
         return safe

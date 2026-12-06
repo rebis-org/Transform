@@ -253,8 +253,16 @@ struct MemoryDraftSnapshot {
 }
 
 enum MemoryDraftStore {
+    private static let draftLifetime: TimeInterval = 7 * 24 * 60 * 60
+
     static func drafts() -> [URL] {
-        FileTree.directories(in: MemoryDraftLayout.root).filter {
+        StaleFiles.remove(
+            in: MemoryDraftLayout.root,
+            matchingPrefix: MemoryDraftLayout.draftPrefix,
+            olderThan: Date(timeIntervalSinceNow: -draftLifetime),
+            directoriesOnly: true,
+        )
+        return FileTree.directories(in: MemoryDraftLayout.root).filter {
             $0.lastPathComponent.hasPrefix(MemoryDraftLayout.draftPrefix)
         }
     }

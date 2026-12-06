@@ -94,7 +94,7 @@ public enum Emission {
     }
 
     @discardableResult
-    public static func recover(at target: URL) throws -> Bool {
+    public static func recover(at target: URL) throws(StdKitError) -> Bool {
         var recovered = false
         let status = target.fileSystemPath.withCString { targetPath in
             unsafe kernel_fs_recover(targetPath, &recovered)

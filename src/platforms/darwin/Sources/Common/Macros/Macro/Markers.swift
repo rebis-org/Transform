@@ -6,7 +6,7 @@ public struct MarkerMacro: PeerMacro {
         of node: AttributeSyntax,
         providingPeersOf declaration: some DeclSyntaxProtocol,
         in _: some MacroExpansionContext,
-    ) throws -> [DeclSyntax] {
+    ) throws(Contract) -> [DeclSyntax] {
         let attribute = AttributeFacts(node)
         guard let variable = declaration.as(VariableDeclSyntax.self) else {
             throw Contract.markerNeedsStoredProperty(attribute.name)

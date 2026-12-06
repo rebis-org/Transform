@@ -87,14 +87,14 @@ extension Log {
 }
 
 extension Log {
-    struct Scope {
+    struct Scope: ~Copyable {
         let span: LogSpan
         let signposter: OSSignposter
         let signpost: OSSignpostIntervalState
         let category: LogCategory
         let location: Location
 
-        func end(on log: Log, outcome: SpanOutcome, error: any Error?) {
+        consuming func end(on log: Log, outcome: SpanOutcome, error: any Error?) {
             signposter.endInterval("Span", signpost)
 
             let seconds = span.elapsedSeconds

@@ -22,11 +22,11 @@ public enum RecordFrame {
 }
 
 public struct RecordFrameReader {
-    private let bytes: [UInt8]
+    private let data: Data
     private var offset = 0
 
     public init(_ data: Data) {
-        bytes = [UInt8](data)
+        self.data = data
     }
 
     public init?(contentsOf url: URL) {
@@ -36,7 +36,8 @@ public struct RecordFrameReader {
     }
 
     public mutating func next<Message: SwiftProtobuf.Message>(_: Message.Type) -> Message? {
-        guard offset + RecordFrame.headerBytes <= bytes.count else { return nil }
+        let bytes = data.span.bytes
+        guard offset + RecordFrame.headerBytes <= bytes.byteCount else { return nil }
 
         var length = 0
         for shift in 0 ..< RecordFrame.headerBytes {
@@ -44,9 +45,9 @@ public struct RecordFrameReader {
         }
         let begin = offset + RecordFrame.headerBytes
         let end = begin + length
-        guard end <= bytes.count else { return nil }
+        guard end <= bytes.byteCount else { return nil }
 
         offset = end
-        return try? Message(serializedBytes: Data(bytes[begin ..< end]))
+        return try? Message(serializedBytes: bytes.extracting(begin ..< end))
     }
 }

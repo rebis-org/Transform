@@ -7,7 +7,7 @@ public struct LocalizedMacro: ExpressionMacro {
     public static func expansion(
         of node: some FreestandingMacroExpansionSyntax,
         in _: some MacroExpansionContext,
-    ) throws -> ExprSyntax {
+    ) throws(Contract) -> ExprSyntax {
         let arguments = AttributeArguments(node.arguments)
         guard let key = arguments.first else { throw Contract.localizedNeedsKey }
 

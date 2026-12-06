@@ -1,13 +1,9 @@
+import Macros
+
+@MemberwiseInit
 public struct TransitionTable<Phase: Hashable & Sendable, Event: Hashable & Sendable>: Sendable {
-    public typealias Lookup = @Sendable (Phase, Event) -> Phase?
-
-    private let lookup: Lookup
-    private let report: Violation.Report
-
-    public init(lookup: @escaping Lookup, report: @escaping Violation.Report = Violation.defaultReport) {
-        self.lookup = lookup
-        self.report = report
-    }
+    private let lookup: @Sendable (Phase, Event) -> Phase?
+    private var report: @Sendable (String) -> Void = Violation.defaultReport
 
     public func next(for phase: Phase, event: Event) -> Phase? {
         lookup(phase, event)
