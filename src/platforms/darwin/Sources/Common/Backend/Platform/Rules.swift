@@ -43,45 +43,6 @@ public enum Rules {
         public var category: EntryType?
         public var negation: Bool = false
         public var isEnabled: Bool = true
-
-        private enum CodingKeys: String, CodingKey {
-            case id = "id"
-            case name = "name"
-            case pattern = "pattern"
-            case kind = "kind"
-            case mode = "mode"
-            case target = "target"
-            case category = "category"
-            case negation = "negation"
-            case isEnabled = "isEnabled"
-        }
-
-        public init(from decoder: any Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            id = try container.decode(UUID.self, forKey: .id)
-            name = try container.decode(String.self, forKey: .name)
-            pattern = try container.decode(String.self, forKey: .pattern)
-            let storedKind = try container.decodeIfPresent(String.self, forKey: .kind)
-                ?? container.decodeIfPresent(String.self, forKey: .mode)
-            kind = storedKind.flatMap { Kind(rawValue: $0) } ?? .regex
-            let storedTarget = try container.decodeIfPresent(String.self, forKey: .target)
-            target = storedTarget.flatMap { Target(rawValue: $0) } ?? .exclusion
-            category = try container.decodeIfPresent(EntryType.self, forKey: .category)
-            negation = try container.decodeIfPresent(Bool.self, forKey: .negation) ?? false
-            isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
-        }
-
-        public func encode(to encoder: any Encoder) throws {
-            var container = encoder.container(keyedBy: CodingKeys.self)
-            try container.encode(id, forKey: .id)
-            try container.encode(name, forKey: .name)
-            try container.encode(pattern, forKey: .pattern)
-            try container.encode(kind, forKey: .kind)
-            try container.encode(target, forKey: .target)
-            try container.encodeIfPresent(category, forKey: .category)
-            try container.encode(negation, forKey: .negation)
-            try container.encode(isEnabled, forKey: .isEnabled)
-        }
     }
 
     @MemberwiseInit
@@ -91,33 +52,6 @@ public enum Rules {
         public var pattern: String
         public var mode: Rule.Mode = .regex
         public var isEnabled: Bool = true
-
-        private enum CodingKeys: String, CodingKey {
-            case id = "id"
-            case name = "name"
-            case pattern = "pattern"
-            case mode = "mode"
-            case isEnabled = "isEnabled"
-        }
-
-        public init(from decoder: any Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
-            name = try container.decode(String.self, forKey: .name)
-            pattern = try container.decode(String.self, forKey: .pattern)
-            let storedMode = try container.decodeIfPresent(String.self, forKey: .mode)
-            mode = storedMode.flatMap { Rule.Mode(rawValue: $0) } ?? .regex
-            isEnabled = try container.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
-        }
-
-        public func encode(to encoder: any Encoder) throws {
-            var container = encoder.container(keyedBy: CodingKeys.self)
-            try container.encode(id, forKey: .id)
-            try container.encode(name, forKey: .name)
-            try container.encode(pattern, forKey: .pattern)
-            try container.encode(mode, forKey: .mode)
-            try container.encode(isEnabled, forKey: .isEnabled)
-        }
     }
 
     public enum AtomError: Error, LocalizedError, Sendable, Equatable {
@@ -320,27 +254,6 @@ public enum Exclusions {
             Rules.Atom(name: "imageExtensions", pattern: #"\.(png|jpe?g|gif|heic|tiff?)$"#, mode: .regex),
             Rules.Atom(name: "pngFiles", pattern: "*.png", mode: .glob),
         ]
-
-        public init(from decoder: any Decoder) throws {
-            let container = try decoder.container(keyedBy: PreferencesCodingKeys.self)
-            isMacOSMetadataExclusionEnabled = try container.decodeIfPresent(
-                Bool.self, forKey: .isMacOSMetadataExclusionEnabled,
-            ) ?? true
-            defaultRules = try container.decodeIfPresent([Rule].self, forKey: .defaultRules)
-                ?? Self.builtInMacOSRules
-            customRules = try container.decodeIfPresent([Rule].self, forKey: .customRules) ?? []
-            defaultAtoms = try container.decodeIfPresent([Rules.Atom].self, forKey: .defaultAtoms)
-                ?? Self.builtInAtoms
-            customAtoms = try container.decodeIfPresent([Rules.Atom].self, forKey: .customAtoms) ?? []
-        }
-    }
-
-    private enum PreferencesCodingKeys: String, CodingKey {
-        case isMacOSMetadataExclusionEnabled = "isMacOSMetadataExclusionEnabled"
-        case defaultRules = "defaultRules"
-        case customRules = "customRules"
-        case defaultAtoms = "defaultAtoms"
-        case customAtoms = "customAtoms"
     }
 
     public static func warnings(rules: [Rule], policy: TokenPolicy) -> [String] {

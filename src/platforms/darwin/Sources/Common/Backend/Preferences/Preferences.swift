@@ -139,15 +139,6 @@ public struct SearchTuning: Equatable, Sendable, Codable {
     public var emphasis: SearchEmphasis = .balanced
 
     public static let standard = Self()
-
-    public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let fallback = Self()
-        depth = try container.decodeIfPresent(SearchDepthWeight.self, forKey: .depth) ?? fallback.depth
-        typos = try container.decodeIfPresent(SearchTypoTolerance.self, forKey: .typos) ?? fallback.typos
-        strictness = try container.decodeIfPresent(SearchStrictness.self, forKey: .strictness) ?? fallback.strictness
-        emphasis = try container.decodeIfPresent(SearchEmphasis.self, forKey: .emphasis) ?? fallback.emphasis
-    }
 }
 
 public enum SearchDepthWeight: String, Codable, CaseIterable, Sendable {

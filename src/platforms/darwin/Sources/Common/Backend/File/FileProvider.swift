@@ -24,7 +24,7 @@ package struct ArchiveDomainRecord: Sendable {
                let raw = userInfo[Self.userInfoURLKey] as? String,
                let path = Path(raw) {
                 self.path = path
-                bookmark = storedBookmark ?? (userInfo[Self.userInfoBookmarkKey] as? Data)
+                bookmark = (userInfo[Self.userInfoBookmarkKey] as? Data) ?? storedBookmark
                 return
             }
         #endif
@@ -36,11 +36,40 @@ package struct ArchiveDomainRecord: Sendable {
 
     @MainActor
     package init?(domain: NSFileProviderDomain, suite: UserDefaults?) {
+        Self.promoteDefaults(to: domain, suite: suite)
         self.init(
             identifier: domain.identifier.rawValue,
             userInfo: Self.userInfo(of: domain),
             suite: suite,
         )
+    }
+
+    @MainActor
+    package static func promoteDefaults(to domain: NSFileProviderDomain, suite: UserDefaults?) {
+        #if os(macOS)
+            guard #available(macOS 15.0, *), let suite else { return }
+
+            let identifier = domain.identifier.rawValue
+            var info = domain.userInfo ?? [:]
+            var changed = false
+            if info[Self.userInfoURLKey] == nil,
+               let storedURL = suite.string(forKey: Self.urlKeyPrefix + identifier) {
+                info[Self.userInfoURLKey] = storedURL
+                changed = true
+            }
+            if info[Self.userInfoBookmarkKey] == nil,
+               let storedBookmark = suite.data(forKey: Self.bookmarkKeyPrefix + identifier) {
+                info[Self.userInfoBookmarkKey] = storedBookmark
+                changed = true
+            }
+            guard info[Self.userInfoURLKey] != nil || info[Self.userInfoBookmarkKey] != nil else { return }
+
+            if changed {
+                domain.userInfo = info
+            }
+            suite.removeObject(forKey: Self.urlKeyPrefix + identifier)
+            suite.removeObject(forKey: Self.bookmarkKeyPrefix + identifier)
+        #endif
     }
 
     package static func userInfo(of domain: NSFileProviderDomain) -> [AnyHashable: Any]? {
@@ -54,12 +83,6 @@ package struct ArchiveDomainRecord: Sendable {
 
     @MainActor
     package func write(to domain: NSFileProviderDomain, suite: UserDefaults?) {
-        let identifier = domain.identifier.rawValue
-        suite?.set(path.string, forKey: Self.urlKeyPrefix + identifier)
-        if let bookmark {
-            suite?.set(bookmark, forKey: Self.bookmarkKeyPrefix + identifier)
-        }
-
         #if os(macOS)
 
             if #available(macOS 15.0, *) {
@@ -69,19 +92,26 @@ package struct ArchiveDomainRecord: Sendable {
                     info[Self.userInfoBookmarkKey] = bookmark
                 }
                 domain.userInfo = info
+                return
             }
         #endif
+        let identifier = domain.identifier.rawValue
+        suite?.set(path.string, forKey: Self.urlKeyPrefix + identifier)
+        if let bookmark {
+            suite?.set(bookmark, forKey: Self.bookmarkKeyPrefix + identifier)
+        }
     }
 
     @MainActor
     package func refresh(_ bookmark: Data, for domain: NSFileProviderDomain, suite: UserDefaults?) {
-        suite?.set(bookmark, forKey: Self.bookmarkKeyPrefix + domain.identifier.rawValue)
-
         #if os(macOS)
+
             if #available(macOS 15.0, *) {
                 domain.userInfo?[Self.userInfoBookmarkKey] = bookmark
+                return
             }
         #endif
+        suite?.set(bookmark, forKey: Self.bookmarkKeyPrefix + domain.identifier.rawValue)
     }
 
     package static func resolve(_ data: Data) -> (url: URL, isStale: Bool)? {

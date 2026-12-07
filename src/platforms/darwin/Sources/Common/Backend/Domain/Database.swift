@@ -29,31 +29,7 @@ extension EntryIndex {
             CREATE VIRTUAL TABLE IF NOT EXISTS entry_search USING fts5(path, name, tokenize='trigram');
             """
 
-        private static let migration =
-            """
-            PRAGMA foreign_keys = OFF;
-            BEGIN IMMEDIATE;
-            DROP TABLE IF EXISTS entry_search;
-            CREATE TABLE IF NOT EXISTS names (
-                id INTEGER PRIMARY KEY,
-                text TEXT NOT NULL UNIQUE
-            );
-            INSERT OR IGNORE INTO names (text) SELECT DISTINCT name FROM entries;
-            CREATE TABLE entries_pooled (
-                archive TEXT NOT NULL,
-                path TEXT NOT NULL,
-                name_id INTEGER NOT NULL REFERENCES names (id),
-                is_directory INTEGER NOT NULL,
-                PRIMARY KEY (archive, path)
-            );
-            INSERT INTO entries_pooled (archive, path, name_id, is_directory)
-                SELECT entries.archive, entries.path, names.id, entries.is_directory
-                FROM entries JOIN names ON names.text = entries.name;
-            DROP TABLE entries;
-            ALTER TABLE entries_pooled RENAME TO entries;
-            CREATE INDEX IF NOT EXISTS entries_name ON entries (name_id);
-            COMMIT;
-            """
+        private static let schemaVersion: Int32 = 1
 
         private let path: String
         private var classifier: EntryType.Classifier
@@ -66,7 +42,7 @@ extension EntryIndex {
             guard let database = SQLiteDatabase(path: path) else { return }
 
             self.database = database
-            indexed = Self.prepareStore(database, classifier: classifier)
+            indexed = Self.prepareStore(database)
             if indexed { Self.synchronizeSearchIndex(database) }
         }
 
@@ -74,31 +50,32 @@ extension EntryIndex {
             self.classifier = classifier
             guard let database = openConnection() else { return }
 
-            Self.rewriteNameTypes(database, classifier: classifier, onlyUnclassified: false)
+            Self.rewriteNameTypes(database, classifier: classifier)
         }
 
         @discardableResult
-        private static func prepareStore(_ database: SQLiteDatabase, classifier: EntryType.Classifier) -> Bool {
+        private static func prepareStore(_ database: SQLiteDatabase) -> Bool {
             database.exec("PRAGMA journal_mode = WAL")
-            if holdsNameColumn(database), !database.exec(migration) {
-                Logs.emit(
-                    "index.migration.failed",
-                    category: .app,
-                    level: .notice,
-                    message: "Stored entry index could not adopt the name pool, so it was dropped",
-                )
-                database.exec("ROLLBACK")
-                database.exec("DROP TABLE IF EXISTS entries")
-                database.exec("DROP TABLE IF EXISTS names")
-                database.exec("DROP TABLE IF EXISTS entry_search")
-            }
+            discardForeignSchema(database)
             database.exec(schema)
-            addColumn("size", to: "entries", on: database)
-            addColumn("modified", to: "entries", on: database)
-            if addColumn("types", to: "names", on: database) {
-                rewriteNameTypes(database, classifier: classifier, onlyUnclassified: true)
-            }
             return database.exec(searchSchema)
+        }
+
+        private static func discardForeignSchema(_ database: SQLiteDatabase) {
+            guard storedSchemaVersion(database) != schemaVersion else { return }
+
+            database.exec("DROP TABLE IF EXISTS entry_search")
+            database.exec("DROP TABLE IF EXISTS entries")
+            database.exec("DROP TABLE IF EXISTS names")
+            database.exec("PRAGMA user_version = \(schemaVersion)")
+        }
+
+        private static func storedSchemaVersion(_ database: SQLiteDatabase) -> Int32? {
+            guard let statement = database.prepare("PRAGMA user_version"),
+                  statement.step() == SQLITE_ROW
+            else { return nil }
+
+            return statement.int(0)
         }
 
         private static func synchronizeSearchIndex(_ database: SQLiteDatabase) {
@@ -123,24 +100,11 @@ extension EntryIndex {
             """)
         }
 
-        @discardableResult
-        private static func addColumn(_ name: String, to table: String, on database: SQLiteDatabase) -> Bool {
-            guard let statement = database.prepare(
-                "SELECT COUNT(*) FROM pragma_table_info('\(table)') WHERE name = '\(name)'",
-            ), statement.step() == SQLITE_ROW, statement.int(0) == 0 else { return false }
-
-            return database.exec("ALTER TABLE \(table) ADD COLUMN \(name) INTEGER")
-        }
-
         private static func rewriteNameTypes(
             _ database: SQLiteDatabase,
             classifier: EntryType.Classifier,
-            onlyUnclassified: Bool,
         ) {
-            let selection = onlyUnclassified
-                ? "SELECT id, text FROM names WHERE types IS NULL OR types = 0"
-                : "SELECT id, text FROM names"
-            guard let read = database.prepare(selection) else { return }
+            guard let read = database.prepare("SELECT id, text FROM names") else { return }
 
             var names: [(id: Int64, text: String)] = []
             while read.step() == SQLITE_ROW {
@@ -158,14 +122,6 @@ extension EntryIndex {
                 write.reset()
             }
             database.exec("COMMIT")
-        }
-
-        private static func holdsNameColumn(_ database: SQLiteDatabase) -> Bool {
-            guard let statement = database.prepare(
-                "SELECT COUNT(*) FROM pragma_table_info('entries') WHERE name = 'name'",
-            ), statement.step() == SQLITE_ROW else { return false }
-
-            return statement.int(0) > 0
         }
 
         private func openConnection() -> SQLiteDatabase? {
