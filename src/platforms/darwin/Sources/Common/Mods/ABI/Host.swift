@@ -1,0 +1,43 @@
+public import Foundation
+import Darwin
+
+public enum ModsHelperExit {
+    public static let processBudget: Int32 = 75
+}
+
+public enum ModsRoot {
+    public static let relativePath = "Transform/Mods"
+
+    public static func url(in applicationSupport: URL) -> URL {
+        applicationSupport.appending(path: relativePath, directoryHint: .isDirectory)
+    }
+}
+
+public enum ModsHostVersion {
+    public static let host: String = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        ?? fromExecutable(Bundle.main.bundlePath)
+        ?? "0"
+
+    public static func fromExecutable(_ path: String, fileManager: FileManager = .default) -> String? {
+        var directory = URL(filePath: path).deletingLastPathComponent()
+        for _ in 0 ..< 4 {
+            for candidate in ["Contents/Info.plist", "Info.plist"] {
+                let info = directory.appending(path: candidate)
+                guard fileManager.fileExists(atPath: info.path(percentEncoded: false)),
+                      let data = try? Data(contentsOf: info),
+                      let plist = try? unsafe PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+                      let version = plist["CFBundleShortVersionString"] as? String else { continue }
+
+                return version
+            }
+            directory = directory.deletingLastPathComponent()
+        }
+        return nil
+    }
+}
+
+public enum ModsSignals {
+    public static func ignorePeerClosure() {
+        signal(SIGPIPE, SIG_IGN)
+    }
+}
