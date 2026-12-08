@@ -912,13 +912,13 @@ let modules: [ModuleSpec] = [
         name: .modTool, product: .staticFramework, identity: "mods.tool",
         sources: ["Sources/Common/Mods/Tools/ModTool/**"],
         system: .mac,
-        links: [.module(.modsABI), .module(.modsSDK), .module(.substrate), .external("ArgumentParser")],
+        links: [.module(.modsABI), .module(.modsSDK), .module(.substrate)],
     ),
     ModuleSpec(
         name: .mod, product: .commandLineTool, identity: "mods.cmd",
         sources: ["Sources/Common/Mods/Tools/Mod/**"],
         system: .mac,
-        links: [.module(.modTool)],
+        links: [.module(.modTool), .module(.modsABI), .external("ArgumentParser")],
     ),
     ModuleSpec(
         name: .modsHelperRuntime, product: .staticFramework, identity: "mods.helper.runtime",
