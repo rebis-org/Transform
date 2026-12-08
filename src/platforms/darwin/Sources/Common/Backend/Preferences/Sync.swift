@@ -636,6 +636,10 @@ package enum CloudSync {
         mirror?.publishTombstones()
     }
 
+    package static func refreshFromCloud() {
+        mirror?.reconcile(direction: .launch)
+    }
+
     @discardableResult
     package static func mirrorLocalChanges(_ keyNames: [String]) -> Bool {
         mirror?.mirrorLocalChanges(keyNames) ?? false

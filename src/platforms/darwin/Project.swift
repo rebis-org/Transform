@@ -932,7 +932,7 @@ let modules: [ModuleSpec] = [
     ),
     ModuleSpec(
         name: .modsHelperExe, product: .commandLineTool, identity: "mods.helper.exe",
-        sources: ["Sources/Common/Mods/Helper/Exe/**"],
+        sources: ["Sources/Common/Mods/Helper/main.swift"],
         system: .mac, floor: modsFloor,
         links: [.module(.modsHelperRuntime), .external("WasmKit"), .external("WasmKitWASI")],
         delta: ["SKIP_INSTALL": "YES"],

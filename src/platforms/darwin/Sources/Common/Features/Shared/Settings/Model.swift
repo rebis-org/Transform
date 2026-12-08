@@ -334,6 +334,10 @@ public final class AppSettingsModel {
         monitors.removeAll()
     }
 
+    public func refreshFromCloud() {
+        CloudSync.refreshFromCloud()
+    }
+
     public func reset() {
         isResetting = true
         defer { isResetting = false }

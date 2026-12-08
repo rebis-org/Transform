@@ -183,11 +183,11 @@ public enum ModsABI {
         .init(id: .moduleBytes, key: "moduleBytes", unit: "bytes", initial: 67_108_864, minimum: 1_048_576, maximum: 134_217_728),
         .init(id: .manifestBytes, key: "manifestBytes", unit: "bytes", initial: 65_536, minimum: 1, maximum: 1_048_576),
         .init(id: .sourceBytes, key: "sourceBytes", unit: "bytes", initial: 262_144, minimum: 1, maximum: 4_194_304),
-        .init(id: .listingEntries, key: "listingEntries", unit: "entries", initial: 4_096, minimum: 1, maximum: 65_536),
+        .init(id: .listingEntries, key: "listingEntries", unit: "entries", initial: 4_096, minimum: 1, maximum: 7_680),
         .init(id: .readBytes, key: "readBytes", unit: "bytes", initial: 1_048_576, minimum: 4_096, maximum: 16_777_216),
         .init(id: .readBudgetBytes, key: "readBudgetBytes", unit: "bytes", initial: 8_388_608, minimum: 0, maximum: 268_435_456),
         .init(id: .readCalls, key: "readCalls", unit: "calls", initial: 256, minimum: 0, maximum: 4_096),
-        .init(id: .labelBytes, key: "labelBytes", unit: "bytes", initial: 128, minimum: 16, maximum: 1_024),
+        .init(id: .labelBytes, key: "labelBytes", unit: "bytes", initial: 128, minimum: 16, maximum: 512),
         .init(id: .activeMods, key: "activeMods", unit: "mods", initial: 8, minimum: 1, maximum: 32),
         .init(id: .failuresBeforeDisable, key: "failuresBeforeDisable", unit: "failures", initial: 3, minimum: 1, maximum: 16),
         .init(id: .uiNodes, key: "uiNodes", unit: "nodes", initial: 128, minimum: 1, maximum: 4_096),
@@ -198,4 +198,5 @@ public enum ModsWire {
     public static let headerBytes = 5
     public static let maxPayloadBytes = 33_554_432
     public static let chunkBytes = 33_554_432
+    public static let answerOverheadBytes = 256
 }

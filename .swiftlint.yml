@@ -262,6 +262,15 @@ custom_rules:
     message: "A spawn lives only in the substrate: TaskRegistry, OwnedTask, FireAndForget. A boundary that cannot await enters FireAndForget."
     severity: error
 
+  physical_screen_geometry:
+    name: "Physical Screen Geometry"
+    included:
+      - "Sources/Common"
+      - "Sources/Platform"
+    regex: '\bUIScreen\s*\.\s*main\b|\bUIDevice\s*\.\s*current\s*\.\s*orientation\b'
+    message: "Layout reads the container's size and the horizontal size class, never the physical screen or the device orientation."
+    severity: error
+
   objc_async_requirement:
     name: "Async Objective-C Requirement"
     included:

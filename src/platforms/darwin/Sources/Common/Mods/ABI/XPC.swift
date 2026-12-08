@@ -25,6 +25,16 @@ public enum ModsServiceIdentity {
     public static func name(in bundle: Bundle = .main) -> String {
         name(for: bundle.bundleIdentifier ?? fallbackBundleIdentifier)
     }
+
+    public static func serviceIdentifier(in bundle: Bundle = .main) -> String {
+        if let identifier = bundle.bundleIdentifier, identifier.hasSuffix(suffix) { return identifier }
+
+        return name(in: bundle)
+    }
+
+    public static func applicationIdentifier(in bundle: Bundle = .main) -> String {
+        String(serviceIdentifier(in: bundle).dropLast(suffix.count))
+    }
 }
 
 public enum ModsXPCMessage: Codable, Sendable, Equatable {
