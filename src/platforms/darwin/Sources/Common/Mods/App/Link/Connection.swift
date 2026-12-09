@@ -9,7 +9,7 @@ actor ModsConnectionLink: ModsLink {
     private var connection: NSXPCConnection?
     private var proxy: any ModsServiceXPC?
     private var continuation: AsyncStream<ModsLinkEvent>.Continuation?
-    private var started = false
+    private var opened = false
     private var closing = false
 
     init(
@@ -20,8 +20,8 @@ actor ModsConnectionLink: ModsLink {
         self.openTimeout = openTimeout
     }
 
-    func open() async throws(ModsSessionError) -> AsyncStream<ModsLinkEvent> {
-        guard !started else { throw ModsSessionError.notRunning }
+    func open() async throws(ModsSessionError) -> ModsChannel {
+        guard !opened else { throw ModsSessionError.notRunning }
 
         let (stream, continuation) = AsyncStream.makeStream(of: ModsLinkEvent.self)
         self.continuation = continuation
@@ -78,8 +78,15 @@ actor ModsConnectionLink: ModsLink {
         }
 
         proxy = remote
-        started = true
-        return stream
+        opened = true
+        return ModsChannel(
+            events: stream,
+            send: { [weak self] kind, payload in
+                await self?.send(kind, payload: payload) ?? false
+            },
+            close: { [weak self] in await self?.close() },
+            abort: { [weak self] in await self?.abort() },
+        )
     }
 
     func send(_ kind: ModsFrameKind, payload: [UInt8]) -> Bool {

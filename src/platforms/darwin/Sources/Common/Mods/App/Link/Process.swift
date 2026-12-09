@@ -16,7 +16,7 @@ actor ModsProcessLink: ModsLink {
     private let tasks = TaskRegistry<String>()
 
     private var continuation: AsyncStream<ModsLinkEvent>.Continuation?
-    private var started = false
+    private var opened = false
     private var closing = false
     private var launchedPID: Int32 = 0
     private var exitStatus: Int32?
@@ -33,21 +33,19 @@ actor ModsProcessLink: ModsLink {
         self.environment = environment
     }
 
-    func open() throws(ModsSessionError) -> AsyncStream<ModsLinkEvent> {
+    func open() throws(ModsSessionError) -> ModsChannel {
         ModsSignals.ignorePeerClosure()
-        guard !started else { throw ModsSessionError.notRunning }
-        guard FileManager.default.isExecutableFile(atPath: executable.fileSystemPath) else {
+        guard !opened else { throw ModsSessionError.notRunning }
+        guard FileManager.default.isExecutableFile(atPath: executable.path(percentEncoded: false)) else {
             throw ModsSessionError.executableMissing
         }
 
-        started = true
-
+        opened = true
         let (stream, continuation) = AsyncStream.makeStream(of: ModsLinkEvent.self)
         self.continuation = continuation
 
         process.executableURL = executable
         process.arguments = arguments
-
         process.environment = environment
         process.standardInput = input
         process.standardOutput = output
@@ -63,7 +61,7 @@ actor ModsProcessLink: ModsLink {
         do {
             try process.run()
         } catch {
-            started = false
+            opened = false
             self.continuation = nil
             continuation.finish()
             let message = String(describing: error)
@@ -107,7 +105,15 @@ actor ModsProcessLink: ModsLink {
             await self?.finishStderr()
         }
 
-        return stream
+        return ModsChannel(
+            events: stream,
+            send: { [weak self] kind, payload in
+                await self?.send(kind, payload: payload) ?? false
+            },
+            close: { [weak self] in await self?.close() },
+            abort: { [weak self] in await self?.abort() },
+            settle: { [weak self] in await self?.settle() },
+        )
     }
 
     func send(_ kind: ModsFrameKind, payload: [UInt8]) -> Bool {
@@ -121,12 +127,11 @@ actor ModsProcessLink: ModsLink {
         scheduleSIGKILL()
     }
 
-    func close() {
+    func close() async {
         guard !closing else { return }
 
         closing = true
-        continuation?.finish()
-        continuation = nil
+        finish()
         if process.isRunning {
             process.terminate()
         }
@@ -134,9 +139,10 @@ actor ModsProcessLink: ModsLink {
         try? input.fileHandleForWriting.close()
         tasks.cancel("read")
         tasks.cancel("stderr")
+        await settle()
     }
 
-    func settleTermination() async {
+    func settle() async {
         await tasks.worker("stderr")?.value
         await tasks.worker("exit")?.value
     }
@@ -151,6 +157,11 @@ actor ModsProcessLink: ModsLink {
         self.continuation = nil
         continuation.yield(.failed(error))
         continuation.finish()
+    }
+
+    private func finish() {
+        continuation?.finish()
+        continuation = nil
     }
 
     private func exited(status: Int32, signalled: Bool) {

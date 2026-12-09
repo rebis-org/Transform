@@ -1,6 +1,6 @@
 public import Foundation
 
-public enum ModsJSON: Sendable, Equatable, Codable {
+public enum ModsJSON: Sendable, Equatable {
     case null
     case bool(Bool)
     case number(String)
@@ -9,28 +9,6 @@ public enum ModsJSON: Sendable, Equatable, Codable {
     case object([String: Self])
 
     public static func integer(_ value: Int64) -> Self { .number(String(value)) }
-
-    public init(from decoder: any Decoder) throws {
-        guard let decoder = decoder as? ModsDecoder else {
-            throw DecodingError.typeMismatch(
-                Self.self,
-                .init(codingPath: decoder.codingPath, debugDescription: "A lexical JSON value needs the Mods codec."),
-            )
-        }
-
-        self = decoder.value
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        guard let encoder = encoder as? ModsEncoder else {
-            throw EncodingError.invalidValue(
-                self,
-                .init(codingPath: encoder.codingPath, debugDescription: "A lexical JSON value needs the Mods codec."),
-            )
-        }
-
-        encoder.assign(self)
-    }
 
     public subscript(key: String) -> Self? {
         guard case let .object(fields) = self else { return nil }
@@ -79,7 +57,7 @@ public enum ModsJSON: Sendable, Equatable, Codable {
 extension ModsJSON {
     public func text(_ key: String) -> String? { self[key]?.stringValue }
 
-    public func count(_ key: String) -> Int? { self[key]?.integerValue.map(Int.init) }
+    public func int(_ key: String) -> Int? { self[key]?.integerValue.map(Int.init) }
 
     public func list(_ key: String) -> [Self]? { self[key]?.arrayValue }
 }
@@ -88,7 +66,10 @@ public enum ModsCodec {
     static let maxDepth = 64
 
     public static func parse(_ data: Data) -> ModsJSON? {
-        parse([UInt8](data))
+        if #available(macOS 26.0, *) {
+            return parse(data.span)
+        }
+        return parse([UInt8](data))
     }
 
     public static func parse(_ bytes: [UInt8]) -> ModsJSON? {
@@ -115,12 +96,16 @@ public enum ModsCodec {
         return bytes
     }
 
+    public static func encode(_ value: some ModsWireValue) -> ModsJSON? { value.tree }
+
     public static func encode(_ value: some Encodable) -> ModsJSON? {
-        try? ModsEncoder().encode(value)
+        guard let data = try? JSONEncoder().encode(value) else { return nil }
+
+        return parse(data)
     }
 
     public static func decode<T: Decodable>(_: T.Type, from value: ModsJSON) -> T? {
-        try? T(from: ModsDecoder(value: value))
+        try? JSONDecoder().decode(T.self, from: Data(emit(value)))
     }
 
     private static func skipSpace(_ span: Span<UInt8>, _ index: inout Int) {

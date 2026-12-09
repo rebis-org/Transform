@@ -36,32 +36,22 @@ public final class ModsRegistry {
         let listingRevision: Int
     }
 
-    private enum ListingOutcome {
-        case decoded([Decision])
-        case invalid
-    }
-
-    private var catalog = ModsCatalog()
-    private var fibers: [String: ModsFiber] = [:]
+    private var state = ModsState()
+    private var guests: [String: ModsGuest] = [:]
     private let helperURL: URL?
     private let transportFactory: @MainActor (URL) -> any ModsTransport
     private let orderStore: UserDefaults
-
     private var recordStore: ModsRecordStore?
-
     private let limits: @MainActor () -> [String: Int]
     private static let orderKey = "dev.rebis.transform.mods.order"
     private var listingCache: (key: ListingCacheKey, result: ModsClient.ListingResult)?
-
     private let gate = AsyncMutex()
-
     private let listingGate = AsyncMutex()
-
     private let live = Locked(Live())
 
-    public var mods: [ModsSnapshot] { catalog.mods }
-    public var failures: [ModsDiscoveryFailure] { catalog.failures }
-    public var revision: Int { catalog.revision }
+    public var mods: [ModsSnapshot] { state.mods }
+    public var failures: [ModsDiscoveryFailure] { state.failures }
+    public var revision: Int { state.revision }
     public private(set) var rules: [Exclusions.Rule] = []
 
     public init(
@@ -95,11 +85,11 @@ public final class ModsRegistry {
     }
 
     public func reenable(_ id: String) {
-        catalog.reenable(id)
+        state.reenable(id)
     }
 
     public var isReady: Bool {
-        catalog.mods.contains { $0.state == .active }
+        state.mods.contains { $0.state == .active }
     }
 
     public var client: ModsClient {
@@ -115,30 +105,30 @@ public final class ModsRegistry {
     }
 
     public func listing(_ request: ModsClient.ListingRequest) async -> ModsClient.ListingResult {
-        guard let fiber = orderedFibers.first(where: { isProvider($0, .listing) }) else {
+        guard let guest = orderedGuests.first(where: { isProvider($0, .listing) }) else {
             return .unavailable
         }
 
         return await listingGate.withLock { [weak self] in
             guard let self else { return .unavailable }
 
-            return await projection(request, fiber)
+            return await projection(request, guest)
         }
     }
 
     public func panes() async -> [ModsPane] {
         var panes: [ModsPane] = []
-        for fiber in orderedFibers where isUIProvider(fiber) {
-            let id = fiber.discovered.manifest.id
-            let name = catalog.rows[id]?.name ?? fiber.discovered.manifest.name
+        for guest in orderedGuests where isUIProvider(guest) {
+            let id = guest.package.manifest.id
+            let name = state.row(id)?.name ?? guest.package.manifest.name
             let context = ModsJSON.object(["locale": .string(Locale.current.identifier)])
-            let tree: ModsViewIR.Node? = if let response = await fiber.call(.uiRender, payload: context),
+            let tree: ModsViewIR.Node? = if let response = await guest.call(.uiRender, payload: context),
                                             response.status == .ok,
                                             let nodes = response.value?["nodes"] {
                 ModsViewIR.decode(
                     nodes,
-                    nodeBudget: fiber.effectiveLimits[.uiNodes],
-                    labelBytes: fiber.effectiveLimits[.labelBytes],
+                    nodeBudget: guest.effectiveLimits[.uiNodes],
+                    labelBytes: guest.effectiveLimits[.labelBytes],
                 )
             } else {
                 nil
@@ -155,8 +145,8 @@ public final class ModsRegistry {
     }
 
     public func uiEvent(_ id: String, action: String, isOn: Bool) async -> ModsViewIR.Node? {
-        guard let fiber = fibers[id], isUIProvider(fiber),
-              let response = await fiber.call(
+        guard let guest = guests[id], isUIProvider(guest),
+              let response = await guest.call(
                   .uiEvent,
                   payload: .object(["action": .string(action), "isOn": .bool(isOn)]),
               ),
@@ -164,8 +154,8 @@ public final class ModsRegistry {
               let nodes = response.value?["nodes"],
               let node = ModsViewIR.decode(
                   nodes,
-                  nodeBudget: fiber.effectiveLimits[.uiNodes],
-                  labelBytes: fiber.effectiveLimits[.labelBytes],
+                  nodeBudget: guest.effectiveLimits[.uiNodes],
+                  labelBytes: guest.effectiveLimits[.labelBytes],
               ) else {
             return nil
         }
@@ -175,45 +165,43 @@ public final class ModsRegistry {
     }
 
     public func move(id: String, by offset: Int) {
-        guard catalog.move(id, by: offset) else { return }
+        guard state.move(id, by: offset) else { return }
 
-        orderStore.set(catalog.order, forKey: Self.orderKey)
+        orderStore.set(state.order, forKey: Self.orderKey)
         rebuildRules()
         publish()
     }
 
     private func scanLocked(root: URL) async {
-        let scanned = await OwnedTask.value(priority: .utility) { () -> Result<ModsScanResult, ModsDiscoveryError> in
+        let scanned = await OwnedTask.value(priority: .utility) { () -> Result<ModsScanResult, ModsPackageError> in
             do {
                 return try .success(ModsDiscovery(root: root).scan())
-            } catch let error as ModsDiscoveryError {
+            } catch let error as ModsPackageError {
                 return .failure(error)
             } catch {
-                return .failure(ModsDiscoveryError(String(describing: error)))
+                return .failure(ModsPackageError(message: String(describing: error)))
             }
         }
 
         switch scanned {
         case let .failure(error):
-            let message = error.message
-            for fiber in fibers.values {
-                await fiber.deactivate()
+            for guest in guests.values {
+                await guest.deactivate()
             }
-            fibers.removeAll()
+            guests.removeAll()
             recordStore = nil
-            catalog.reset(failures: [ModsDiscoveryFailure(directory: root, message: message)])
+            state.reset(failures: [ModsDiscoveryFailure(directory: root, message: error.message)])
             rebuildRules()
             publish()
             Log.shared.emit(
                 "mods.scan.failed",
                 category: .mods,
                 level: .error,
-                message: message,
+                message: error.message,
             )
 
         case let .success(result):
             let discovered = result.mods
-
             let store = ModsRecordStore(root: root)
             let reconciliation = store.load().reconciled(with: discovered, now: Date())
             recordStore = store
@@ -222,28 +210,28 @@ public final class ModsRegistry {
             }
             logRecords(reconciliation)
 
-            var nextFibers: [String: ModsFiber] = [:]
+            var nextGuests: [String: ModsGuest] = [:]
             var keeping = Set<String>()
-            for mod in discovered {
-                let id = mod.manifest.id
-                if let fiber = fibers[id], fiber.discovered == mod {
-                    nextFibers[id] = fiber
+            for package in discovered {
+                let id = package.manifest.id
+                if let guest = guests[id], guest.package == package {
+                    nextGuests[id] = guest
                     keeping.insert(id)
                 } else {
-                    if let old = fibers[id] {
+                    if let old = guests[id] {
                         await old.deactivate()
                     }
 
-                    catalog.forget(id)
-                    nextFibers[id] = makeFiber(mod)
+                    state.forget(id)
+                    nextGuests[id] = makeGuest(package)
                 }
             }
-            for (id, fiber) in fibers where nextFibers[id] == nil {
-                await fiber.deactivate()
+            for (id, guest) in guests where nextGuests[id] == nil {
+                await guest.deactivate()
             }
-            fibers = nextFibers
+            guests = nextGuests
 
-            catalog.install(
+            state.install(
                 discovered,
                 keeping: keeping,
                 storedOrder: orderStore.stringArray(forKey: Self.orderKey) ?? [],
@@ -253,31 +241,31 @@ public final class ModsRegistry {
             rebuildRules()
             publish()
 
-            for mod in discovered where reconciliation.records.isEnabled(mod) {
-                guard catalog.rows[mod.manifest.id]?.state == .disabled else { continue }
+            for package in discovered where reconciliation.records.isEnabled(package) {
+                guard state.row(package.manifest.id)?.state == .disabled else { continue }
 
-                await activateLocked(mod.manifest.id)
+                await activateLocked(package.manifest.id)
             }
         }
     }
 
     private func activateLocked(_ id: String) async {
-        guard let fiber = fibers[id] else { return }
+        guard let guest = guests[id] else { return }
 
-        if catalog.isSessionDisabled(id) {
-            catalog.update(id, state: .disabled, message: "The mod is disabled for this session after repeated failures.")
+        if state.isSessionDisabled(id) {
+            state.update(id, state: .disabled, message: "The mod is disabled for this session after repeated failures.")
             publish()
             return
         }
 
-        if let refusal = refusal(for: fiber) {
-            catalog.update(id, state: .disabled, message: refusal)
+        if let refusal = refusal(for: guest) {
+            state.update(id, state: .disabled, message: refusal)
             publish()
             return
         }
 
         let started = ContinuousClock.now
-        let outcome = await fiber.activate()
+        let outcome = await guest.activate()
         let elapsed = ContinuousClock.now - started
 
         Log.shared.emit(
@@ -302,14 +290,14 @@ public final class ModsRegistry {
                 fields: ["id": .text(id)],
             )
         }
-        catalog.update(id, state: outcome.state, message: outcome.message)
+        state.update(id, state: outcome.state, message: outcome.message)
         if outcome.state == .active {
             setRecordEnabled(true, for: id)
         }
         if outcome.state == .failed,
-           let count = catalog.countFailure(id, limit: fiber.sessionLimits[.failuresBeforeDisable]) {
-            await fiber.deactivate()
-            catalog.update(id, state: .disabled, message: "The mod is disabled after \(count) failures.")
+           let count = state.countFailure(id, limit: guest.sessionLimits[.failuresBeforeDisable]) {
+            await guest.deactivate()
+            state.update(id, state: .disabled, message: "The mod is disabled after \(count) failures.")
         }
 
         rebuildRules()
@@ -317,24 +305,24 @@ public final class ModsRegistry {
     }
 
     private func deactivateLocked(_ id: String) async {
-        guard let fiber = fibers[id] else { return }
+        guard let guest = guests[id] else { return }
 
-        await fiber.deactivate()
-        catalog.update(id, state: .disabled, message: nil)
+        await guest.deactivate()
+        state.update(id, state: .disabled, message: nil)
         setRecordEnabled(false, for: id)
         rebuildRules()
         publish()
     }
 
-    private func projection(_ request: ModsClient.ListingRequest, _ fiber: ModsFiber) async -> ModsClient.ListingResult {
-        let key = ListingCacheKey(modsRevision: catalog.revision, listingRevision: request.listingRevision)
+    private func projection(_ request: ModsClient.ListingRequest, _ guest: ModsGuest) async -> ModsClient.ListingResult {
+        let key = ListingCacheKey(modsRevision: state.revision, listingRevision: request.listingRevision)
         if let listingCache, listingCache.key == key {
             return listingCache.result
         }
 
-        let capped = Array(request.entries.prefix(fiber.effectiveLimits[.listingEntries]))
-        defer { fiber.clearArchive() }
-        fiber.setArchive(request.archive, entries: capped)
+        let capped = Array(request.entries.prefix(guest.effectiveLimits[.listingEntries]))
+        defer { guest.clearArchive() }
+        guest.setArchive(request.archive, entries: capped)
 
         let format = request.format
         let pathComponents = request.pathComponents
@@ -349,25 +337,18 @@ public final class ModsRegistry {
             ])
         }
 
-        let response = await fiber.call(.listingProject, payload: payload)
+        let response = await guest.call(.listingProject, payload: payload)
 
-        var outcome = ListingOutcome.invalid
-        if response?.status == .ok, let array = response?.value?["decisions"]?.arrayValue {
-            outcome = await OwnedTask.value(priority: .utility) { () -> ListingOutcome in
-                guard let decisions = ModsCodec.decode([Decision].self, from: .array(array)) else {
-                    return .invalid
-                }
-
-                return .decoded(decisions)
-            }
-        }
-        guard case let .decoded(decisions) = outcome else {
+        guard response?.status == .ok, let array = response?.value?["decisions"]?.arrayValue,
+              let decisions = await OwnedTask.value(priority: .utility, {
+                  ModsCodec.decode([Decision].self, from: .array(array))
+              }) else {
             return .unavailable
         }
 
         var projected: [ArchiveEntryID: ModsClient.Decision] = [:]
         var ordinals = Set<Int>()
-        let labelLimit = fiber.effectiveLimits[.labelBytes]
+        let labelLimit = guest.effectiveLimits[.labelBytes]
         for decision in decisions {
             guard capped.indices.contains(decision.ordinal),
                   ordinals.insert(decision.ordinal).inserted,
@@ -392,59 +373,58 @@ public final class ModsRegistry {
         return result
     }
 
-    private func refusal(for fiber: ModsFiber) -> String? {
-        let caps = fiber.sessionLimits
-
-        let active = catalog.mods.filter {
-            $0.state == .active && $0.id != fiber.discovered.manifest.id
+    private func refusal(for guest: ModsGuest) -> String? {
+        let caps = guest.sessionLimits
+        let active = state.mods.filter {
+            $0.state == .active && $0.id != guest.package.manifest.id
         }.count
         if active >= caps[.activeMods] {
             return "The active-mods limit (\(caps[.activeMods])) is reached."
         }
 
         let listing = ModsABI.capability(.listing).name
-        guard fiber.discovered.manifest.capabilities.contains(where: { $0.capability == listing }) else {
+        guard guest.package.manifest.capabilities.contains(where: { $0.capability == listing }) else {
             return nil
         }
 
-        let other = catalog.mods.contains { row in
-            guard row.id != fiber.discovered.manifest.id, row.state == .active,
-                  let other = fibers[row.id] else { return false }
+        let other = state.mods.contains { row in
+            guard row.id != guest.package.manifest.id, row.state == .active,
+                  let other = guests[row.id] else { return false }
 
-            return other.discovered.manifest.capabilities.contains { $0.capability == listing }
+            return other.package.manifest.capabilities.contains { $0.capability == listing }
         }
         return other ? "Another mod already projects the listing." : nil
     }
 
-    private func isProvider(_ fiber: ModsFiber, _ capability: ModsCapabilityID) -> Bool {
-        let id = fiber.discovered.manifest.id
-        guard catalog.rows[id]?.state == .active else { return false }
+    private func isProvider(_ guest: ModsGuest, _ capability: ModsCapabilityID) -> Bool {
+        let id = guest.package.manifest.id
+        guard state.row(id)?.state == .active else { return false }
 
         let name = ModsABI.capability(capability).name
-        return fiber.discovered.manifest.capabilities.contains { $0.capability == name }
+        return guest.package.manifest.capabilities.contains { $0.capability == name }
     }
 
-    private func isUIProvider(_ fiber: ModsFiber) -> Bool {
-        isProvider(fiber, .ui)
+    private func isUIProvider(_ guest: ModsGuest) -> Bool {
+        isProvider(guest, .ui)
     }
 
-    private var orderedFibers: [ModsFiber] {
-        catalog.order.compactMap { fibers[$0] }
+    private var orderedGuests: [ModsGuest] {
+        state.order.compactMap { guests[$0] }
     }
 
     private func rebuildRules() {
-        rules = orderedFibers.flatMap(\.rules)
+        rules = orderedGuests.flatMap(\.rules)
     }
 
     private func publish() {
-        catalog.revision += 1
-        let snapshot = Live(rules: rules, revision: catalog.revision)
+        state.revision += 1
+        let snapshot = Live(rules: rules, revision: state.revision)
         live.withLock { $0 = snapshot }
     }
 
-    private func makeFiber(_ mod: ModsDiscoveredMod) -> ModsFiber {
-        ModsFiber(
-            discovered: mod,
+    private func makeGuest(_ package: ModsPackage) -> ModsGuest {
+        ModsGuest(
+            package: package,
             helperURL: helperURL,
             transportFactory: transportFactory,
             limits: limits,
@@ -452,9 +432,9 @@ public final class ModsRegistry {
     }
 
     private func setRecordEnabled(_ enabled: Bool, for id: String) {
-        guard catalog.setRecordEnabled(enabled, for: id) else { return }
+        guard state.setRecordEnabled(enabled, for: id) else { return }
 
-        recordStore?.save(catalog.records)
+        recordStore?.save(state.records)
     }
 
     private func logRecords(_ reconciliation: ModsReconciliation) {

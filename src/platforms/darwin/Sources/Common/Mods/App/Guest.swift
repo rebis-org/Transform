@@ -6,7 +6,7 @@ import Shared
 import Substrate
 
 @MainActor
-final class ModsFiber {
+final class ModsGuest {
     struct Slot: Equatable {
         let bytes: [UInt8]
         let digest: UInt64
@@ -17,13 +17,13 @@ final class ModsFiber {
         }
     }
 
-    let discovered: ModsDiscoveredMod
+    let package: ModsPackage
     let helperURL: URL?
     let transportFactory: @MainActor (URL) -> any ModsTransport
     let limits: @MainActor () -> [String: Int]
 
     var sessionLimits: ModsLimits {
-        ModsLimits.effective(user: limits(), manifest: discovered.manifest.limits)
+        ModsLimits.effective(user: limits(), manifest: package.manifest.limits)
     }
 
     private var transport: any ModsTransport?
@@ -31,19 +31,16 @@ final class ModsFiber {
     private(set) var rules: [Exclusions.Rule] = []
     private let hostcall = HostcallReducer()
     private(set) var effectiveLimits = ModsLimits.defaults
-
     private var lastGood: Slot?
     private(set) var moduleEpoch = 0
 
-    private var nextCallID = 1
-
     init(
-        discovered: ModsDiscoveredMod,
+        package: ModsPackage,
         helperURL: URL?,
         transportFactory: @escaping @MainActor (URL) -> any ModsTransport,
         limits: @escaping @MainActor () -> [String: Int],
     ) {
-        self.discovered = discovered
+        self.package = package
         self.helperURL = helperURL
         self.transportFactory = transportFactory
         self.limits = limits
@@ -72,28 +69,31 @@ final class ModsFiber {
         let effective = sessionLimits
         let prepared: Slot
         do {
-            let values = try discovered.entry.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
-            guard values.isRegularFile == true, values.fileSize == discovered.entrySize else {
-                return (.failed, "The mod source changed after discovery.")
-            }
-            guard discovered.entrySize <= effective[.moduleBytes] else {
-                return (.failed, "The mod source exceeds the module bound.")
-            }
-
-            let bytes = try [UInt8](Data(contentsOf: discovered.entry))
-            guard bytes.count == discovered.entrySize else {
+            let values = try package.entry.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey])
+            guard values.isRegularFile == true, values.fileSize == package.entrySize else {
                 return (.failed, "The mod source changed after discovery.")
             }
 
-            let identity = Digest.hex(Data(bytes))
-            prepared = Slot(bytes: bytes, digest: ModsTransfer.digest(bytes), identity: identity)
+            let capacity = package.manifest.frontend.entryLimit
+            guard package.entrySize <= effective[capacity] else {
+                return (.failed, "The mod source exceeds the \(capacity.key) bound.")
+            }
+
+            let data = try Data(contentsOf: package.entry)
+            let bytes = [UInt8](data)
+            guard bytes.count == package.entrySize else {
+                return (.failed, "The mod source changed after discovery.")
+            }
+
+            let digest = ModsTransfer.digest(bytes)
+            prepared = Slot(bytes: bytes, digest: digest, identity: Digest.hex(data))
         } catch {
             return (.failed, String(describing: error))
         }
 
         effectiveLimits = effective
         hostcall.setLimits(effective)
-        hostcall.setDeclaredCapabilities(Set(discovered.manifest.capabilities.map(\.capability)))
+        hostcall.setDeclaredCapabilities(Set(package.manifest.capabilities.map(\.capability)))
 
         let transport = transportFactory(helperURL)
         self.transport = transport
@@ -135,7 +135,7 @@ final class ModsFiber {
                 category: .mods,
                 level: .error,
                 fields: [
-                    "id": .text(discovered.manifest.id),
+                    "id": .text(package.manifest.id),
                     "status": .text(error.status.rawValue),
                 ],
             )
@@ -165,7 +165,7 @@ final class ModsFiber {
         transport: any ModsTransport,
     ) async -> (loaded: Bool, message: String?) {
         let declaration = ModsLoadRequest(
-            frontend: discovered.manifest.frontend,
+            frontend: package.manifest.frontend,
             totalBytes: slot.bytes.count,
             digest: slot.digest,
         )
@@ -173,7 +173,7 @@ final class ModsFiber {
             (.transferBegin, ModsCodec.emit(declaration.tree)),
         ]
         for chunk in ModsTransfer.chunks(slot.bytes) {
-            guard chunk.count <= ModsWire.maxPayloadBytes else {
+            guard ModsFrame.fits(chunk.count) else {
                 return (false, ModsStatus.resourceLimit.rawValue)
             }
 
@@ -187,8 +187,8 @@ final class ModsFiber {
                 ModsRequest(
                     capability: ModsControl.capability,
                     method: ModsControl.load.rawValue,
-                    id: callID(),
-                    payload: discovered.manifest.tree(limits: limits.entries),
+                    id: 0,
+                    payload: package.manifest.tree(limits: limits.entries),
                 ),
                 frames: frames,
                 deadline: deadline(in: limits),
@@ -199,7 +199,7 @@ final class ModsFiber {
                 category: .mods,
                 level: .error,
                 message: String(describing: error),
-                fields: ["id": .text(discovered.manifest.id)],
+                fields: ["id": .text(package.manifest.id)],
                 error: error,
             )
             return (false, String(describing: error))
@@ -210,7 +210,7 @@ final class ModsFiber {
         }
 
         let rulesName = ModsABI.capability(.rules).name
-        guard discovered.manifest.capabilities.contains(where: { $0.capability == rulesName }) else {
+        guard package.manifest.capabilities.contains(where: { $0.capability == rulesName }) else {
             rules = []
             return (true, nil)
         }
@@ -221,7 +221,7 @@ final class ModsFiber {
                 ModsRequest(
                     capability: rulesName,
                     method: ModsABI.method(.rulesList).name,
-                    id: callID(),
+                    id: 0,
                     payload: nil,
                 ),
                 deadline: deadline(in: limits),
@@ -293,7 +293,7 @@ final class ModsFiber {
                 ModsRequest(
                     capability: ModsABI.capability(id.capability).name,
                     method: method,
-                    id: callID(),
+                    id: 0,
                     payload: payload,
                 ),
                 deadline: deadline(in: effectiveLimits),
@@ -314,12 +314,6 @@ final class ModsFiber {
         return response
     }
 
-    private func callID() -> Int {
-        defer { nextCallID += 1 }
-
-        return nextCallID
-    }
-
     private func describe(_ response: ModsResponse, fallback: String) -> String {
         let detail = response.diagnostic ?? fallback
         guard let origin = response.origin else { return detail }
@@ -329,7 +323,7 @@ final class ModsFiber {
 
     private func logFailure(_ response: ModsResponse, method: String) {
         var fields: [String: FieldValue] = [
-            "id": .text(discovered.manifest.id),
+            "id": .text(package.manifest.id),
             "frame": .integer(Int64(response.id)),
             "method": .text(method),
             "status": .text(response.status.rawValue),

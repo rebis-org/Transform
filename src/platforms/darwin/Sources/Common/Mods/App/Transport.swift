@@ -24,8 +24,7 @@ extension ModsSession {
         arguments: [String] = [],
         environment: [String: String]? = nil,
     ) {
-        let link = ModsProcessLink(executable: executable, arguments: arguments, environment: environment)
-        self.init(link: link) { await link.settleTermination() }
+        self.init(link: ModsProcessLink(executable: executable, arguments: arguments, environment: environment))
     }
 
     public init(

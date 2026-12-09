@@ -11,6 +11,22 @@ public enum ModsRoot {
     public static func url(in applicationSupport: URL) -> URL {
         applicationSupport.appending(path: relativePath, directoryHint: .isDirectory)
     }
+
+    public static var applicationSupport: URL {
+        FileManager.default
+            .urls(for: .applicationSupportDirectory, in: .userDomainMask)
+            .first
+            ?? FileManager.default.temporaryDirectory
+    }
+
+    public static var defaultRoot: URL {
+        url(in: applicationSupport)
+    }
+
+    public static func helper(in bundle: Bundle = .main) -> URL? {
+        let url = bundle.bundleURL.appending(path: "Contents/Helpers/ModsHelper", directoryHint: .notDirectory)
+        return FileManager.default.isExecutableFile(atPath: url.path(percentEncoded: false)) ? url : nil
+    }
 }
 
 public enum ModsHostVersion {

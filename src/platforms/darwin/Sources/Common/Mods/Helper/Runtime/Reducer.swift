@@ -24,7 +24,7 @@ package final class Reducer {
         let limits: ModsLimits
         let call: ModsCall
         let serving: Installed?
-        var assembler = ModsTransfer.Assembler()
+        var assembler: ModsTransfer.Assembler
 
         init(id: Int, manifest: ModsManifest, limits: ModsLimits, call: ModsCall, serving: Installed?) {
             self.id = id
@@ -32,6 +32,7 @@ package final class Reducer {
             self.limits = limits
             self.call = call
             self.serving = serving
+            assembler = .init()
         }
     }
 

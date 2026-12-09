@@ -6,14 +6,6 @@ enum Files {
         FileManager.default.fileExists(atPath: url.fileSystemPath)
     }
 
-    static func values(of url: URL, keys: Set<URLResourceKey>) throws(ModToolError) -> URLResourceValues {
-        do {
-            return try url.resourceValues(forKeys: keys)
-        } catch {
-            throw ModToolError.invalid("\(url.fileSystemPath) could not be read: \(error.localizedDescription)")
-        }
-    }
-
     static func read(_ url: URL) throws(ModToolError) -> Data {
         do {
             return try Data(contentsOf: url)

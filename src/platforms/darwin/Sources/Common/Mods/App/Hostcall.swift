@@ -18,7 +18,6 @@ enum ModsListing {
         ModsSDK.Entry(
             ordinal: ordinal,
             path: listed.name,
-            name: listed.name.split(separator: "/").last.map(String.init) ?? listed.name,
             kind: ModsSDK.Entry.Kind(rawValue: listed.kind?.rawValue ?? "file") ?? .file,
             isDirectory: listed.isDirectory,
             size: listed.size,
@@ -81,7 +80,10 @@ final class HostcallReducer: Sendable {
     private let state = Locked(State())
 
     func setLimits(_ limits: ModsLimits) {
-        state.withLock { $0.limits = limits }
+        state.withLock { state in
+            state.limits = limits
+            state.logs = 0
+        }
     }
 
     func setDeclaredCapabilities(_ names: Set<String>) {
@@ -90,7 +92,6 @@ final class HostcallReducer: Sendable {
 
     func setArchive(_ access: ModsClient.ArchiveAccess?, entries: [StdKitListedEntry]) {
         state.withLock { state in
-            state.logs = 0
             guard let access else {
                 state.archive = nil
                 return
@@ -162,8 +163,7 @@ final class HostcallReducer: Sendable {
             guard let scope = state.archive else {
                 return request.answer(.unavailable)
             }
-            guard let ordinal = request.payload?["ordinal"]?.integerValue,
-                  let index = Int(exactly: ordinal),
+            guard let index = request.payload?.int("ordinal"),
                   scope.entries.indices.contains(index) else {
                 return request.answer(.invalidRequest)
             }
@@ -188,12 +188,9 @@ final class HostcallReducer: Sendable {
         let length: Int
 
         init?(_ payload: ModsJSON?) {
-            guard let ordinal = payload?["ordinal"]?.integerValue,
-                  let offset = payload?["offset"]?.integerValue,
-                  let length = payload?["length"]?.integerValue,
-                  let ordinal = Int(exactly: ordinal),
-                  let offset = Int(exactly: offset),
-                  let length = Int(exactly: length) else {
+            guard let ordinal = payload?.int("ordinal"),
+                  let offset = payload?.int("offset"),
+                  let length = payload?.int("length") else {
                 return nil
             }
 

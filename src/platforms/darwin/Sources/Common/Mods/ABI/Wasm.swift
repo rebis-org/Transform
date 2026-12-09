@@ -6,11 +6,9 @@ public enum ModsWasmLimits {
 
     public static func validate(_ source: Data, limitBytes: Int) -> ModsStatus? {
         guard limitBytes >= 0 else { return .invalidRequest }
+        guard source.starts(with: magic) else { return .invalidData }
 
-        let bytes = [UInt8](source)
-        guard bytes.starts(with: magic) else { return .invalidData }
-
-        var reader = Reader(bytes)
+        var reader = Reader(source)
         reader.index = magic.count
 
         while true {
@@ -43,11 +41,11 @@ public enum ModsWasmLimits {
     }
 
     private struct Reader {
-        let bytes: [UInt8]
+        let bytes: Data
         var index = 0
         var end: Int
 
-        init(_ bytes: [UInt8]) {
+        init(_ bytes: Data) {
             self.bytes = bytes
             end = bytes.count
         }

@@ -11,15 +11,6 @@ enum WasmFault: Error {
 }
 
 @MemberwiseInit(access: "fileprivate")
-private final class FuelCell: @unchecked Sendable {
-    private let store: Store
-
-    func exhaust() {
-        store.fuel = Fuel(remaining: 0)
-    }
-}
-
-@MemberwiseInit(access: "fileprivate")
 private final class WasmCallWatchdog: Sendable {
     private struct State: Sendable {
         var started = false
@@ -30,7 +21,7 @@ private final class WasmCallWatchdog: Sendable {
 
     private let state: Mutex<State> = Mutex(State())
     private let condition: NSCondition = .init()
-    private let fuel: FuelCell
+    private let ticker: EpochTicker
     private let deadline: TimeInterval
 
     func cancel() {
@@ -62,14 +53,14 @@ private final class WasmCallWatchdog: Sendable {
     }
 
     private func fire() {
-        while state.withLock({ state -> Bool in
+        let fire = state.withLock { state -> Bool in
             guard !state.cancelled else { return false }
 
             state.fired = true
-            fuel.exhaust()
             return true
-        }) {
-            Thread.sleep(forTimeInterval: 0.001)
+        }
+        if fire {
+            ticker.increment()
         }
     }
 
@@ -109,7 +100,7 @@ final class WasmCallGate {
     init(store: Store, call: ModsCall) {
         self.store = store
         self.call = call
-        let watchdog = WasmCallWatchdog(fuel: FuelCell(store: store), deadline: call.deadline)
+        let watchdog = WasmCallWatchdog(ticker: store.engine.epochTicker, deadline: call.deadline)
         self.watchdog = watchdog
         let (token, tripped) = call.observe { [watchdog] in watchdog.interrupt() }
         observation = token
@@ -119,7 +110,6 @@ final class WasmCallGate {
     deinit {
         call.unobserve(observation)
         watchdog.cancel()
-        store.fuel = Fuel(remaining: .max)
     }
 
     func run<T>(_ body: () throws -> T) throws -> T {
@@ -128,7 +118,7 @@ final class WasmCallGate {
             started = true
             watchdog.start()
         }
-        store.fuel = Fuel(remaining: .max)
+        store.setEpochDeadline(ticksBeyondCurrent: 1)
         if call.isTripped || watchdog.didFire { throw WasmFault.deadline }
         do {
             let value = try body()

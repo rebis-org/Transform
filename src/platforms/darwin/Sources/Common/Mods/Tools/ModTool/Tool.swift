@@ -61,27 +61,35 @@ public enum ModTool {
             print("built \(product.fileSystemPath)")
         }
 
-        let entry = try package.entryData()
-        print("valid: \(package.manifest.id) \(package.manifest.version) (\(package.manifest.frontend.rawValue), \(entry.count) bytes)")
+        let verified = try package.verified()
+        guard let entry = verified.entryData else {
+            throw ModToolError.invalid("The entry \(verified.manifest.entry) was not read.")
+        }
+
+        print("valid: \(verified.manifest.id) \(verified.manifest.version) (\(verified.manifest.frontend.rawValue), \(entry.count) bytes)")
     }
 
     public static func verify(directory: String) throws(ModToolError) {
         let package = try ModPackage(directory: URL(filePath: directory, directoryHint: .isDirectory))
-        let entry = try package.entryData()
+        let verified = try package.verified()
+        guard let entry = verified.entryData else {
+            throw ModToolError.invalid("The entry \(verified.manifest.entry) was not read.")
+        }
+
         let identity = Digest.hex(entry)
-        print("verified: \(package.manifest.id) \(package.manifest.version)")
-        print("  frontend: \(package.manifest.frontend.rawValue)")
-        print("  entry: \(package.manifest.entry) (\(entry.count) bytes)")
+        print("verified: \(verified.manifest.id) \(verified.manifest.version)")
+        print("  frontend: \(verified.manifest.frontend.rawValue)")
+        print("  entry: \(verified.manifest.entry) (\(entry.count) bytes)")
         print("  sha256: \(identity)")
     }
 
     public static func install(directory: String, root: String? = nil, force: Bool = false) throws(ModToolError) {
         let package = try ModPackage(directory: URL(filePath: directory, directoryHint: .isDirectory))
-        let entry = try package.entryData()
+        let verified = try package.verified()
         let modsRoot = root.map { URL(filePath: $0, directoryHint: .isDirectory) }
             ?? ModsRoot.url(in: defaultApplicationSupport)
-        try package.install(into: modsRoot, entryData: entry, force: force)
-        print("installed \(package.manifest.id) into \(modsRoot.fileSystemPath)")
+        try package.install(into: modsRoot, verified: verified, force: force)
+        print("installed \(verified.manifest.id) into \(modsRoot.fileSystemPath)")
     }
 
     public static func doctor() {

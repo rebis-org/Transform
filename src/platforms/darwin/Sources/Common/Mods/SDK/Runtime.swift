@@ -122,17 +122,23 @@ public enum GuestRuntime {
     ) -> Int64 {
         unsafe arena.reset()
         let data = dispatch(mod, capability: capability, method: method, payload: payload)
-        guard !data.isEmpty else { return 0 }
-
-        let pointer = unsafe arena.allocate(data.count)
-        guard pointer != 0,
-              let slice = unsafe arena.slice(pointer: pointer, length: data.count),
-              slice.write(offset: 0, bytes: [UInt8](data)) else { return 0 }
+        guard !data.isEmpty, let pointer = copy([UInt8](data)) else { return 0 }
 
         return PackedPointer.pack(
             pointer: UInt32(bitPattern: pointer),
             length: UInt32(data.count),
         )
+    }
+
+    public static func copy(_ bytes: [UInt8]) -> Int32? {
+        guard !bytes.isEmpty else { return 0 }
+
+        let pointer = unsafe arena.allocate(bytes.count)
+        guard pointer != 0,
+              let slice = unsafe arena.slice(pointer: pointer, length: bytes.count),
+              slice.write(offset: 0, bytes: bytes) else { return nil }
+
+        return pointer
     }
 
     public static func dispatch(
@@ -227,12 +233,7 @@ private struct EventEnvelope: Decodable {
         }
 
         private func copy(_ bytes: [UInt8]) -> Int32? {
-            guard !bytes.isEmpty else { return 0 }
-
-            let pointer = GuestRuntime.allocate(Int32(clamping: bytes.count))
-            guard pointer != 0,
-                  let slice = GuestRuntime.slice(pointer: pointer, length: bytes.count),
-                  slice.write(offset: 0, bytes: bytes) else { return nil }
+            guard let pointer = GuestRuntime.copy(bytes), pointer != 0 else { return nil }
 
             return pointer
         }

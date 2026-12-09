@@ -41,7 +41,7 @@ private struct ModsSettingsContent: View {
     private let settings: AppSettingsModel?
     @State private var sampleError: String?
     @State private var pendingSampleAction: SampleAction?
-    @State private var scope = ModsRootScope()
+    @State private var scope = ModsScope()
     @State private var showsFolderPicker = false
 
     @State private var panes: [ModsPane] = []
@@ -241,30 +241,8 @@ private struct ModsLimitsSection: View {
         }
     }
 
-    private static let labelKeys: [ModsLimitID: String] = [
-        .heapBytes: "settings.mods.limit.heapBytes",
-        .callCpuMilliseconds: "settings.mods.limit.callCpuMilliseconds",
-        .quotaCpuMilliseconds: "settings.mods.limit.quotaCpuMilliseconds",
-        .quotaWindowMilliseconds: "settings.mods.limit.quotaWindowMilliseconds",
-        .timerCount: "settings.mods.limit.timerCount",
-        .linearMemoryBytes: "settings.mods.limit.linearMemoryBytes",
-        .processMemoryBytes: "settings.mods.limit.processMemoryBytes",
-        .callWallMilliseconds: "settings.mods.limit.callWallMilliseconds",
-        .moduleBytes: "settings.mods.limit.moduleBytes",
-        .manifestBytes: "settings.mods.limit.manifestBytes",
-        .sourceBytes: "settings.mods.limit.sourceBytes",
-        .listingEntries: "settings.mods.limit.listingEntries",
-        .readBytes: "settings.mods.limit.readBytes",
-        .readBudgetBytes: "settings.mods.limit.readBudgetBytes",
-        .readCalls: "settings.mods.limit.readCalls",
-        .labelBytes: "settings.mods.limit.labelBytes",
-        .activeMods: "settings.mods.limit.activeMods",
-        .failuresBeforeDisable: "settings.mods.limit.failuresBeforeDisable",
-        .uiNodes: "settings.mods.limit.uiNodes",
-    ]
-
     private func label(for descriptor: ModsLimitDescriptor) -> String {
-        #localized(Self.labelKeys[descriptor.id] ?? "settings.mods.limits")
+        Localization.string("settings.mods.limit.\(descriptor.key)")
     }
 
     private func binding(for descriptor: ModsLimitDescriptor) -> Binding<Int> {
@@ -295,12 +273,12 @@ private struct ModsLimitsSection: View {
 
     private func step(for descriptor: ModsLimitDescriptor) -> Int {
         let range = descriptor.minimum ... descriptor.maximum
-        switch descriptor.unit {
+        return switch descriptor.unit {
         case "milliseconds":
-            return StepperStep.duration(in: range)
+            StepperStep.duration(in: range)
 
         default:
-            return StepperStep.count(in: range)
+            StepperStep.count(in: range)
         }
     }
 }

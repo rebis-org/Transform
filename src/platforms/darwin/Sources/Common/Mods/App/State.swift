@@ -1,21 +1,22 @@
 import ModsABI
 
-struct ModsCatalog: Sendable, Equatable {
-    var rows: [String: ModsSnapshot] = [:]
-    var order: [String] = []
+struct ModsState: Sendable, Equatable {
+    var rows: [ModsSnapshot] = []
     var failures: [ModsDiscoveryFailure] = []
     var records = ModsRecords()
     var failureCounts: [String: Int] = [:]
     var sessionDisabled: Set<String> = []
     var revision = 0
 
-    var mods: [ModsSnapshot] {
-        order.compactMap { rows[$0] }
+    var mods: [ModsSnapshot] { rows }
+    var order: [String] { rows.map(\.id) }
+
+    func row(_ id: String) -> ModsSnapshot? {
+        rows.first { $0.id == id }
     }
 
     mutating func reset(failures: [ModsDiscoveryFailure]) {
         rows.removeAll()
-        order.removeAll()
         records = ModsRecords()
         failureCounts.removeAll()
         sessionDisabled.removeAll()
@@ -23,7 +24,7 @@ struct ModsCatalog: Sendable, Equatable {
     }
 
     mutating func install(
-        _ discovered: [ModsDiscoveredMod],
+        _ discovered: [ModsPackage],
         keeping: Set<String>,
         storedOrder: [String],
         records: ModsRecords,
@@ -32,48 +33,52 @@ struct ModsCatalog: Sendable, Equatable {
         self.records = records
         self.failures = failures
 
-        var nextRows: [String: ModsSnapshot] = [:]
-        nextRows.reserveCapacity(discovered.count)
-        for mod in discovered {
-            let id = mod.manifest.id
-            if keeping.contains(id), let row = rows[id] {
-                nextRows[id] = row
-            } else {
-                nextRows[id] = ModsSnapshot(
-                    id: id,
-                    name: mod.manifest.name,
-                    version: mod.manifest.version,
-                    frontend: mod.manifest.frontend,
-                    state: .disabled,
-                    message: nil,
-                )
-            }
+        let byID = Dictionary(discovered.map { ($0.manifest.id, $0) }) { first, _ in first }
+        let ids = Set(byID.keys)
+        var order: [String] = []
+        var seen = Set<String>()
+        for id in storedOrder where ids.contains(id) && seen.insert(id).inserted {
+            order.append(id)
         }
-        rows = nextRows
+        for package in discovered where seen.insert(package.manifest.id).inserted {
+            order.append(package.manifest.id)
+        }
 
-        let ids = Set(discovered.map(\.manifest.id))
-        let stored = storedOrder.filter(ids.contains)
-        order = stored + discovered.map(\.manifest.id).filter { !stored.contains($0) }
+        let previous = Dictionary(rows.map { ($0.id, $0) }) { first, _ in first }
+        rows = order.compactMap { id in
+            if keeping.contains(id), let row = previous[id] {
+                return row
+            }
+            guard let package = byID[id] else { return nil }
+
+            return ModsSnapshot(
+                id: id,
+                name: package.manifest.name,
+                version: package.manifest.version,
+                frontend: package.manifest.frontend,
+                state: .disabled,
+                message: nil,
+            )
+        }
 
         failureCounts = failureCounts.filter { ids.contains($0.key) }
         sessionDisabled.formIntersection(ids)
     }
 
     mutating func update(_ id: String, state: ModsSnapshot.State, message: String?) {
-        guard var row = rows[id] else { return }
+        guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
 
-        row.state = state
-        row.message = message
-        rows[id] = row
+        rows[index].state = state
+        rows[index].message = message
     }
 
     mutating func move(_ id: String, by offset: Int) -> Bool {
-        guard let index = order.firstIndex(of: id) else { return false }
+        guard let index = rows.firstIndex(where: { $0.id == id }) else { return false }
 
         let target = index + offset
-        guard order.indices.contains(target) else { return false }
+        guard rows.indices.contains(target) else { return false }
 
-        order.swapAt(index, target)
+        rows.swapAt(index, target)
         return true
     }
 

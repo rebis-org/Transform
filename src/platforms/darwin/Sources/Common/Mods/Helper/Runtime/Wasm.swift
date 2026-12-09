@@ -106,8 +106,10 @@ private final class WasmState {
             return .status(.resourceLimit, "The WebAssembly call exceeded its wall limit.")
         } catch WasmFault.allocation {
             return .status(.resourceLimit, "The guest could not allocate the call input.")
+        } catch WasmFault.terminated {
+            return .status(.internalFailure, "The guest terminated the call with proc_exit.")
         } catch {
-            return .status(.internalFailure, "The guest terminated itself.")
+            return .status(.internalFailure, "The guest failed without a typed fault.")
         }
         guard let packed = result.first?.i64 else {
             return .status(.invalidData, "The dispatcher returned no value.")
@@ -244,7 +246,7 @@ private final class WasmState {
     }
 
     private func instantiate(_ module: Module, call: ModsCall) throws -> Instantiation {
-        let store = Store(engine: Engine(configuration: EngineConfiguration(fuelMetering: true)))
+        let store = Store(engine: Engine(configuration: EngineConfiguration(epochInterruption: true)))
         store.resourceLimiter = WasmMemoryLimit(bytes: limits[.linearMemoryBytes])
         var imports = Imports()
         imports.define(module: "transform_host", name: "call", hostcallFunction(store: store))

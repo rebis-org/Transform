@@ -3,7 +3,7 @@ import Observation
 
 @MainActor
 @Observable
-public final class ModsRootScope {
+public final class ModsScope {
     public private(set) var root: URL = ModsPaths.defaultRoot
     public private(set) var usesDefaultRoot = true
     private var access: ScopedAccess?

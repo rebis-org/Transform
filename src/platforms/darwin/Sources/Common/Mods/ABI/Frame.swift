@@ -7,8 +7,12 @@ public enum ModsFrameRead: Sendable {
 }
 
 public enum ModsFrame {
+    public static func fits(_ payloadBytes: Int) -> Bool {
+        payloadBytes <= ModsWire.maxPayloadBytes
+    }
+
     public static func frame(kind: ModsFrameKind, payload: [UInt8]) -> [UInt8]? {
-        guard payload.count <= ModsWire.maxPayloadBytes else { return nil }
+        guard fits(payload.count) else { return nil }
 
         let length = UInt32(payload.count)
         var bytes = [UInt8](capacity: ModsWire.headerBytes + payload.count) { span in
