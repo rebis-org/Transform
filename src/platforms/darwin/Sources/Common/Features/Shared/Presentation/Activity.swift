@@ -21,18 +21,18 @@ import Substrate
             }
 
             let running = tasks.filter { $0.phase == .running }
-            let state = TaskActivityAttributes.ContentState(for: running)
 
             if running.isEmpty {
-                guard hadRunningTasks, Activity<TaskActivityAttributes>.activities.first != nil else {
+                endTask?.cancel()
+                guard Activity<TaskActivityAttributes>.activities.first != nil else {
                     hadRunningTasks = false
                     return
                 }
 
                 hadRunningTasks = false
-                endTask?.cancel()
+                let finished = TaskActivityAttributes.ContentState(for: [], isFinished: true)
                 for activity in Activity<TaskActivityAttributes>.activities {
-                    await activity.update(ActivityContent(state: state, staleDate: nil))
+                    await activity.update(ActivityContent(state: finished, staleDate: nil))
                 }
 
                 endTask = OwnedTask.run {
@@ -51,6 +51,7 @@ import Substrate
             endTask?.cancel()
             endTask = nil
             hadRunningTasks = true
+            let state = TaskActivityAttributes.ContentState(for: running)
             if Activity<TaskActivityAttributes>.activities.first != nil {
                 for activity in Activity<TaskActivityAttributes>.activities {
                     await activity.update(ActivityContent(state: state, staleDate: nil))
@@ -67,7 +68,7 @@ import Substrate
     }
 
     extension TaskActivityAttributes.ContentState {
-        init(for running: [TaskProgressSnapshot]) {
+        init(for running: [TaskProgressSnapshot], isFinished: Bool = false) {
             let fractions = running.compactMap(\.fractionCompleted)
             let aggregate = fractions.isEmpty ? nil : fractions.reduce(0, +) / Double(fractions.count)
             self.init(
@@ -75,6 +76,7 @@ import Substrate
                 status: running.first?.detail ?? "",
                 progress: aggregate,
                 runningCount: running.count,
+                isFinished: isFinished,
             )
         }
     }

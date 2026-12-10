@@ -214,6 +214,13 @@ private struct ModsSettingsContent: View {
 }
 
 private struct ModsLimitsSection: View {
+    private static let section = SettingsSection(
+        pane: .mods,
+        key: "settings.mods.limits",
+        keyNames: [ModsPreferences.Key.limits.name],
+        domain: .standard,
+    )
+
     let settings: AppSettingsModel
 
     var body: some View {
@@ -230,12 +237,7 @@ private struct ModsLimitsSection: View {
                 .accessibilityIdentifier("settings.mods.limits.\(descriptor.key)")
             }
         } header: {
-            SettingsSectionHeader(
-                "settings.mods.limits",
-                pane: .mods,
-                keyNames: [ModsPreferences.Key.limits.name],
-                domain: .standard,
-            )
+            SettingsSectionHeader(Self.section)
         } footer: {
             Text(#localized("settings.mods.limits.footer"))
         }

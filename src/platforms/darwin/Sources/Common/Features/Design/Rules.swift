@@ -80,7 +80,16 @@ private struct RuleValidation {
             && !rule.pattern.isEmpty
             && severity != .blocking
             && (rule.target == .exclusion || rule.category != nil)
-        patternLabelKey = rule.kind == .glob ? "design.globPattern" : "design.regexPattern"
+        patternLabelKey = switch rule.kind {
+        case .glob:
+            "design.globPattern"
+
+        case .regex:
+            "design.regexPattern"
+
+        case .token:
+            "exclusion.kind.token"
+        }
         effectKey = Self.effectKey(for: rule)
 
         if let failure {
@@ -317,7 +326,8 @@ package struct RuleAtomEditor: View {
         guard !key.isEmpty else { return nil }
 
         return reservedAtoms.first {
-            $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == key
+            $0.id != atom.id
+                && $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == key
         }?.name
     }
 

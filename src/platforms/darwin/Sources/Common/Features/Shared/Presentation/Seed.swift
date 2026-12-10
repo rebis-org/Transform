@@ -62,7 +62,7 @@ public enum UITestSeed {
 
     @MainActor
     public static func seedSnapshots(_ track: @MainActor (TaskProgressSnapshot) -> Void) {
-        for snapshot in TaskCenterPreviewRows.snapshots() {
+        for snapshot in TaskPreview.snapshots() {
             track(snapshot)
         }
     }

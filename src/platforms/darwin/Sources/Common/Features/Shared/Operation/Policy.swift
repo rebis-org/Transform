@@ -2,9 +2,12 @@ public import Backend
 public import Foundation
 
 public enum WriteScope {
+    public static func isDirectory(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    }
+
     public static func directory(for destination: URL) -> URL {
-        let isDirectory = (try? destination.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-        return isDirectory ? destination : destination.deletingLastPathComponent()
+        if isDirectory(destination) { destination } else { destination.deletingLastPathComponent() }
     }
 
     public static func isWritable(_ directory: URL) -> Bool {

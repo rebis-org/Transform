@@ -301,8 +301,6 @@ public final class TaskCenter {
 
         let workers = ids.compactMap { registry.worker(.worker($0)) }
         for id in ids {
-            requestCancel(id: id)
-
             cancelNow(id: id)
         }
 
@@ -413,6 +411,7 @@ public final class TaskCenter {
         let hasWarnings = !output.warnings.isEmpty
 
         guard let updated = settle(id, event: hasWarnings ? .completeWithWarnings : .complete, { snapshot in
+            snapshot.destination = output.destination
             snapshot.detail = hasWarnings ? output.warnings.joined(separator: "\n") : output.destination.fileSystemPath
             snapshot.dictionaryContentBytes = output.dictionaryContentBytes
             if let totalBytes = snapshot.totalBytes, totalBytes > 0 {

@@ -42,36 +42,39 @@ public enum TaskPhase: String, Equatable, CaseIterable, Sendable, Codable {
         let isTerminal: Bool
         let carriesMessage: Bool
         let titleKey: String
+        let symbol: String?
+        let tone: TaskPhaseTone
+        let isParked: Bool
     }
 
     private var descriptor: Descriptor {
         switch self {
         case .pending:
-            Descriptor(isTerminal: false, carriesMessage: false, titleKey: "task.phase.pending")
+            Descriptor(isTerminal: false, carriesMessage: false, titleKey: "task.phase.pending", symbol: "clock", tone: .neutral, isParked: false)
 
         case .running:
-            Descriptor(isTerminal: false, carriesMessage: false, titleKey: "queue.progress")
+            Descriptor(isTerminal: false, carriesMessage: false, titleKey: "queue.progress", symbol: nil, tone: .active, isParked: false)
 
         case .completed:
-            Descriptor(isTerminal: true, carriesMessage: false, titleKey: "common.completed")
+            Descriptor(isTerminal: true, carriesMessage: false, titleKey: "common.completed", symbol: "checkmark.circle.fill", tone: .success, isParked: false)
 
         case .failed:
-            Descriptor(isTerminal: true, carriesMessage: true, titleKey: "task.phase.failed")
+            Descriptor(isTerminal: true, carriesMessage: true, titleKey: "task.phase.failed", symbol: "xmark.octagon.fill", tone: .failure, isParked: false)
 
         case .canceled:
-            Descriptor(isTerminal: true, carriesMessage: false, titleKey: "task.phase.canceled")
+            Descriptor(isTerminal: true, carriesMessage: false, titleKey: "task.phase.canceled", symbol: "slash.circle", tone: .neutral, isParked: false)
 
         case .warning:
-            Descriptor(isTerminal: true, carriesMessage: true, titleKey: "task.phase.warning")
+            Descriptor(isTerminal: true, carriesMessage: true, titleKey: "task.phase.warning", symbol: "exclamationmark.triangle.fill", tone: .warning, isParked: false)
 
         case .gated:
-            Descriptor(isTerminal: false, carriesMessage: false, titleKey: "task.phase.gated")
+            Descriptor(isTerminal: false, carriesMessage: false, titleKey: "task.phase.gated", symbol: "clock", tone: .neutral, isParked: false)
 
         case .suspended:
-            Descriptor(isTerminal: false, carriesMessage: false, titleKey: "queue.phase.paused")
+            Descriptor(isTerminal: false, carriesMessage: false, titleKey: "queue.phase.paused", symbol: "pause.circle.fill", tone: .neutral, isParked: true)
 
         case .claimWaiting:
-            Descriptor(isTerminal: false, carriesMessage: false, titleKey: "queue.phase.waitingToResume")
+            Descriptor(isTerminal: false, carriesMessage: false, titleKey: "queue.phase.waitingToResume", symbol: "arrow.clockwise.circle", tone: .neutral, isParked: true)
         }
     }
 
@@ -85,6 +88,30 @@ public enum TaskPhase: String, Equatable, CaseIterable, Sendable, Codable {
 
     public var titleKey: String {
         descriptor.titleKey
+    }
+
+    public var symbol: String? {
+        descriptor.symbol
+    }
+
+    public var tone: TaskPhaseTone {
+        descriptor.tone
+    }
+
+    public var isParked: Bool {
+        descriptor.isParked
+    }
+}
+
+public enum TaskPhaseTone: Equatable, Sendable {
+    case neutral
+    case active
+    case success
+    case warning
+    case failure
+
+    public var announcesCompletion: Bool {
+        self == .success || self == .warning
     }
 }
 
@@ -133,6 +160,7 @@ public struct TaskProgressSnapshot: Equatable, Identifiable, Sendable {
     public var title: String
     public var phase: TaskPhase
     public var detail: String?
+    public var destination: URL?
     public var bytesProcessed: UInt64 = 0
     public var totalBytes: UInt64?
 
@@ -208,7 +236,7 @@ public struct TaskProgressSnapshot: Equatable, Identifiable, Sendable {
     }
 }
 
-public enum TaskCenterPreviewRows {
+public enum TaskPreview {
     public static func snapshot(
         for phase: TaskPhase,
         now: ClockInstant = ClockInstant(offset: .zero),

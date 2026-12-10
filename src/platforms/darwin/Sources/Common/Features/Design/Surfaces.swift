@@ -385,105 +385,103 @@ private struct SheetActionBar<Secondary: View>: View {
     }
 }
 
-#if canImport(AppKit)
-    package struct SheetFrame<Body: View, Secondary: View>: View {
-        let title: String
-        let subject: String?
-        let outcome: String?
-        let primaryTitle: String
-        let isPrimaryEnabled: Bool
-        let onPrimary: () -> Void
-        let onCancel: () -> Void
-        @ContentBuilder var secondary: Secondary
-        @ContentBuilder var content: Body
+package struct SheetFrame<Body: View, Secondary: View>: View {
+    let title: String
+    let subject: String?
+    let outcome: String?
+    let primaryTitle: String
+    let isPrimaryEnabled: Bool
+    let onPrimary: () -> Void
+    let onCancel: () -> Void
+    @ContentBuilder var secondary: Secondary
+    @ContentBuilder var content: Body
 
-        package init(
-            title: String,
-            subject: String? = nil,
-            outcome: String? = nil,
-            primaryTitle: String,
-            isPrimaryEnabled: Bool = true,
-            onPrimary: @escaping () -> Void,
-            onCancel: @escaping () -> Void,
-            @ContentBuilder secondary: () -> Secondary,
-            @ContentBuilder content: () -> Body,
-        ) {
-            self.title = title
-            self.subject = subject
-            self.outcome = outcome
-            self.primaryTitle = primaryTitle
-            self.isPrimaryEnabled = isPrimaryEnabled
-            self.onPrimary = onPrimary
-            self.onCancel = onCancel
-            self.secondary = secondary()
-            self.content = content()
-        }
-
-        package var body: some View {
-            VStack(spacing: 0) {
-                header
-
-                Form {
-                    content
-                }
-                .formStyle(.grouped)
-
-                footer
-            }
-            .background(.background)
-        }
-
-        private var header: some View {
-            SheetTitleBar(title: title, subject: subject)
-                .padding(.horizontal, Dimensions.Layout.sheet)
-                .padding(.top, Dimensions.Layout.sheet)
-                .padding(.bottom, Dimensions.Layout.spacious)
-        }
-
-        private var footer: some View {
-            VStack(spacing: 0) {
-                Divider()
-
-                SheetActionBar(
-                    outcome: outcome,
-                    primaryTitle: primaryTitle,
-                    isPrimaryEnabled: isPrimaryEnabled,
-                    onPrimary: onPrimary,
-                    onCancel: onCancel,
-                ) {
-                    secondary
-                }
-                .padding(.horizontal, Dimensions.Layout.sheet)
-                .padding(.vertical, Dimensions.Layout.spacious)
-            }
-        }
+    package init(
+        title: String,
+        subject: String? = nil,
+        outcome: String? = nil,
+        primaryTitle: String,
+        isPrimaryEnabled: Bool = true,
+        onPrimary: @escaping () -> Void,
+        onCancel: @escaping () -> Void,
+        @ContentBuilder secondary: () -> Secondary,
+        @ContentBuilder content: () -> Body,
+    ) {
+        self.title = title
+        self.subject = subject
+        self.outcome = outcome
+        self.primaryTitle = primaryTitle
+        self.isPrimaryEnabled = isPrimaryEnabled
+        self.onPrimary = onPrimary
+        self.onCancel = onCancel
+        self.secondary = secondary()
+        self.content = content()
     }
 
-    extension SheetFrame where Secondary == EmptyView {
-        package init(
-            title: String,
-            subject: String? = nil,
-            outcome: String? = nil,
-            primaryTitle: String,
-            isPrimaryEnabled: Bool = true,
-            onPrimary: @escaping () -> Void,
-            onCancel: @escaping () -> Void,
-            @ContentBuilder content: () -> Body,
-        ) {
-            self.init(
-                title: title,
-                subject: subject,
+    package var body: some View {
+        VStack(spacing: 0) {
+            header
+
+            Form {
+                content
+            }
+            .formStyle(.grouped)
+
+            footer
+        }
+        .background(.background)
+    }
+
+    private var header: some View {
+        SheetTitleBar(title: title, subject: subject)
+            .padding(.horizontal, Dimensions.Layout.sheet)
+            .padding(.top, Dimensions.Layout.sheet)
+            .padding(.bottom, Dimensions.Layout.spacious)
+    }
+
+    private var footer: some View {
+        VStack(spacing: 0) {
+            Divider()
+
+            SheetActionBar(
                 outcome: outcome,
                 primaryTitle: primaryTitle,
                 isPrimaryEnabled: isPrimaryEnabled,
                 onPrimary: onPrimary,
                 onCancel: onCancel,
-                secondary: { EmptyView() },
-                content: content,
-            )
+            ) {
+                secondary
+            }
+            .padding(.horizontal, Dimensions.Layout.sheet)
+            .padding(.vertical, Dimensions.Layout.spacious)
         }
     }
-#endif
+}
+
+extension SheetFrame where Secondary == EmptyView {
+    package init(
+        title: String,
+        subject: String? = nil,
+        outcome: String? = nil,
+        primaryTitle: String,
+        isPrimaryEnabled: Bool = true,
+        onPrimary: @escaping () -> Void,
+        onCancel: @escaping () -> Void,
+        @ContentBuilder content: () -> Body,
+    ) {
+        self.init(
+            title: title,
+            subject: subject,
+            outcome: outcome,
+            primaryTitle: primaryTitle,
+            isPrimaryEnabled: isPrimaryEnabled,
+            onPrimary: onPrimary,
+            onCancel: onCancel,
+            secondary: { EmptyView() },
+            content: content,
+        )
+    }
+}
 
 package struct FormSheet<Content: View, Secondary: View>: View {
     let title: String
@@ -525,53 +523,29 @@ package struct FormSheet<Content: View, Secondary: View>: View {
     }
 
     package var body: some View {
-        #if canImport(AppKit)
-            SheetFrame(
-                title: title,
-                subject: subject,
-                outcome: outcome,
-                primaryTitle: primaryTitle,
-                isPrimaryEnabled: isPrimaryEnabled,
-                onPrimary: onPrimary,
-                onCancel: onCancel,
-                secondary: { secondary },
-                content: { content },
-            )
-            .frame(width: minWidth)
-            .frame(minHeight: minHeight)
-        #else
-            VStack(spacing: 0) {
-                header
-
-                Form {
-                    content
-                }
-                .groupedForm()
-                .padding()
-
-                footer
-            }
-            .adaptiveSheetWidth(minWidth: minWidth)
-            .frame(minHeight: minHeight)
-        #endif
-    }
-
-    private var header: some View {
-        SheetTitleBar(title: title, subject: subject)
-            .padding()
-    }
-
-    private var footer: some View {
-        SheetActionBar(
+        let frame = SheetFrame(
+            title: title,
+            subject: subject,
             outcome: outcome,
             primaryTitle: primaryTitle,
             isPrimaryEnabled: isPrimaryEnabled,
             onPrimary: onPrimary,
             onCancel: onCancel,
-        ) {
-            secondary
+            secondary: { secondary },
+            content: { content },
+        )
+
+        Group {
+            #if canImport(AppKit)
+                frame
+                    .frame(width: minWidth)
+                    .frame(minHeight: minHeight)
+            #else
+                frame
+                    .adaptiveSheetWidth(minWidth: minWidth)
+                    .frame(minHeight: minHeight)
+            #endif
         }
-        .padding()
     }
 }
 
@@ -787,5 +761,86 @@ package struct FileDropHandler: ViewModifier {
 
     nonisolated private static func fileURL(from provider: NSItemProvider) async -> URL? {
         await ItemProviderResolver.fileURL(from: provider)
+    }
+}
+
+public struct LoadableContent<Value: Equatable & Sendable, Failure: Error & Equatable & Sendable, Content: View>: View {
+    private let state: Loadable<Value, Failure>
+    private let retryTitleKey: String
+    private let retryIdentifier: String
+    private let failureTitle: (Failure) -> String
+    private let failureDetail: (Failure) -> String?
+    private let onRetry: () -> Void
+    @ContentBuilder private let content: (Value) -> Content
+
+    public init(
+        _ state: Loadable<Value, Failure>,
+        retryTitleKey: String = "common.retry",
+        retryIdentifier: String = "common.retry",
+        failureTitle: @escaping (Failure) -> String,
+        failureDetail: @escaping (Failure) -> String? = { _ in nil },
+        onRetry: @escaping () -> Void,
+        @ContentBuilder content: @escaping (Value) -> Content,
+    ) {
+        self.state = state
+        self.retryTitleKey = retryTitleKey
+        self.retryIdentifier = retryIdentifier
+        self.failureTitle = failureTitle
+        self.failureDetail = failureDetail
+        self.onRetry = onRetry
+        self.content = content
+    }
+
+    public var body: some View {
+        switch state {
+        case .idle, .loading:
+            ProgressView()
+                .controlSize(.small)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+        case let .failed(failure):
+            FailureState(
+                title: failureTitle(failure),
+                detail: failureDetail(failure),
+                retryTitleKey: retryTitleKey,
+                retryIdentifier: retryIdentifier,
+                onRetry: onRetry,
+            )
+
+        case let .loaded(value):
+            content(value)
+        }
+    }
+}
+
+private struct FailureState: View {
+    let title: String
+    let detail: String?
+    let retryTitleKey: String
+    let retryIdentifier: String
+    let onRetry: () -> Void
+
+    var body: some View {
+        VStack(spacing: Dimensions.Layout.base) {
+            Image(systemName: "exclamationmark.triangle")
+                .accessibilityHidden(true)
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+
+            Text(verbatim: title)
+                .font(.headline)
+
+            if let detail {
+                Text(verbatim: detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+            }
+
+            Button(#localized(retryTitleKey), action: onRetry)
+                .accessibilityIdentifier(retryIdentifier)
+        }
+        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

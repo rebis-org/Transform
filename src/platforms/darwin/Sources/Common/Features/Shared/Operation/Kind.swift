@@ -61,16 +61,13 @@ public enum OperationKind: String, Equatable, CaseIterable, Sendable {
     }
 }
 
+@CaseIdentifiable
 public enum OperationPresentation: String, Equatable, CaseIterable, Sendable, Identifiable {
     case archive = "archive"
     case unarchive = "unarchive"
     case compress = "compress"
     case decompress = "decompress"
     case browserExtension = "browserExtension"
-
-    public var id: String {
-        rawValue
-    }
 
     public var operationKind: OperationKind? {
         OperationKind(rawValue: rawValue)

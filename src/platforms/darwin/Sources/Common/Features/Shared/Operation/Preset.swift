@@ -78,7 +78,11 @@ public enum OperationSelection: Codable, Equatable, Sendable {
 }
 
 public protocol OperationSheetMemory: Codable, Equatable, Sendable {
+    associatedtype Parameter: OperationPreset
+
     var selection: OperationSelection { get set }
+
+    var parameters: Parameter? { get set }
 }
 
 @MemberwiseInit
