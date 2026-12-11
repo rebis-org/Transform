@@ -5,8 +5,14 @@ import Macros
 import Shared
 import StoreKit
 
+#if canImport(AppKit)
+    import AppKit
+#elseif canImport(UIKit)
+    import UIKit
+#endif
+
 struct PaywallView: View {
-    var store: any StoreModelProtocol
+    var store: StoreModel.Modern
     var onDismiss: @MainActor () -> Void
 
     var body: some View {
@@ -14,9 +20,7 @@ struct PaywallView: View {
             occlusionBanner
             Text(#localized("paywall.title"))
                 .font(.title2)
-            Text(store.tier.isPaid
-                ? #localized("paid.status.paid")
-                : #localized("paid.status.free"))
+            Text(verbatim: store.tier.statusText)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
@@ -136,15 +140,101 @@ private struct PaywallFailureNotice: View {
     }
 }
 
+@MemberwiseInit
 public struct PaywallSheet: View {
     @State private var store = StoreModel.shared
     private let onDismiss: @MainActor () -> Void
 
-    public init(onDismiss: @escaping @MainActor () -> Void) {
-        self.onDismiss = onDismiss
-    }
-
     public var body: some View {
         PaywallView(store: store, onDismiss: onDismiss)
     }
+}
+
+public struct PaidSettingsPane: View {
+    @State private var store = StoreModel.shared
+    @State private var showPaywall = false
+    @State private var manageError: String?
+
+    public init() {}
+
+    public var body: some View {
+        Form {
+            Section {
+                LabeledContent(
+                    #localized("sheet.status"),
+                ) {
+                    Text(verbatim: store.tier.statusText)
+                        .foregroundStyle(store.tier.isPaid ? Palette.success : .secondary)
+                }
+            }
+
+            Section {
+                Button(
+                    store.tier.isPaid
+                        ? #localized("paid.donate")
+                        : #localized("paid.upgrade"),
+                ) {
+                    showPaywall = true
+                }
+
+                Button(#localized("paid.restore")) {
+                    storeTask { await store.restore() }
+                }
+                .disabled(store.isRestoring)
+
+                Button(#localized("paid.manage")) {
+                    storeTask { await manageSubscriptions() }
+                }
+                .disabled(!store.tier.isPaid)
+            } footer: {
+                if let message = manageError ?? store.purchaseError {
+                    Text(message)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .groupedForm()
+        .task { await store.loadProducts() }
+        .sheet(isPresented: $showPaywall) {
+            PaywallSheet { showPaywall = false }
+        }
+    }
+
+    private func manageSubscriptions() async {
+        #if canImport(UIKit)
+            guard let scene = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive })
+            else {
+                manageError = #localized("paid.manage.unavailable")
+                return
+            }
+
+            do {
+                try await AppStore.showManageSubscriptions(in: scene)
+            } catch {
+                manageError = error.localizedDescription
+            }
+        #else
+            let opened = await MainActor.run {
+                NSWorkspace.shared.open(
+                    URL(string: "https://apps.apple.com/account/subscriptions")!,
+                )
+            }
+            manageError = opened
+                ? nil
+                : #localized("paid.manage.unavailable")
+        #endif
+    }
+}
+
+extension EntitlementTier {
+    fileprivate var statusText: String {
+        if isPaid { #localized("paid.status.paid") } else { #localized("paid.status.free") }
+    }
+}
+
+@MainActor
+func storeTask(_ work: @escaping @MainActor @Sendable () async -> Void) {
+    FireAndForget.onMain(work)
 }

@@ -1,7 +1,7 @@
 public import Foundation
 import Substrate
 
-public enum Language: String, CaseIterable, Codable, Equatable, Sendable {
+public enum Language: String, CaseIterable, Codable, Equatable, Hashable, Sendable {
     case englishGB = "en-GB"
     case englishUS = "en-US"
     case simplifiedChineseMainland = "zh-Hans-CN"
@@ -45,26 +45,17 @@ public enum Language: String, CaseIterable, Codable, Equatable, Sendable {
         [rawValue]
     }
 
+    private static let displayNameKeys: [Self: String] = [
+        .englishGB: "common.language.englishGB",
+        .englishUS: "common.language.englishUS",
+        .simplifiedChineseMainland: "common.language.simplifiedChineseMainland",
+        .traditionalChineseTaiwan: "common.language.traditionalChineseTaiwan",
+        .traditionalChineseHongKong: "common.language.traditionalChineseHongKong",
+        .traditionalChineseMacao: "common.language.traditionalChineseMacao",
+    ]
+
     private var displayNameKey: String {
-        switch self {
-        case .englishGB:
-            "common.language.englishGB"
-
-        case .englishUS:
-            "common.language.englishUS"
-
-        case .simplifiedChineseMainland:
-            "common.language.simplifiedChineseMainland"
-
-        case .traditionalChineseTaiwan:
-            "common.language.traditionalChineseTaiwan"
-
-        case .traditionalChineseHongKong:
-            "common.language.traditionalChineseHongKong"
-
-        case .traditionalChineseMacao:
-            "common.language.traditionalChineseMacao"
-        }
+        Self.displayNameKeys[self] ?? "common.language.englishUS"
     }
 }
 

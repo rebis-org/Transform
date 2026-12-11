@@ -9,36 +9,23 @@ enum AccessLevel: String {
     case `public` = "public"
     case open = "open"
 
+    private static let spellings: [Keyword: Self] = [
+        .open: .open,
+        .public: .public,
+        .package: .package,
+        .fileprivate: .fileprivate,
+        .private: .private,
+        .internal: .internal,
+    ]
+
     init(_ modifiers: DeclModifierListSyntax) {
         for modifier in modifiers {
-            switch modifier.name.tokenKind {
-            case .keyword(.open):
-                self = .open
-                return
+            guard case let .keyword(keyword) = modifier.name.tokenKind,
+                  let level = Self.spellings[keyword]
+            else { continue }
 
-            case .keyword(.public):
-                self = .public
-                return
-
-            case .keyword(.package):
-                self = .package
-                return
-
-            case .keyword(.fileprivate):
-                self = .fileprivate
-                return
-
-            case .keyword(.private):
-                self = .private
-                return
-
-            case .keyword(.internal):
-                self = .internal
-                return
-
-            default:
-                continue
-            }
+            self = level
+            return
         }
         self = .internal
     }
@@ -52,16 +39,6 @@ enum AccessLevel: String {
     func requirementModifier(forStatic isStatic: Bool) -> String {
         if self == .private { return "fileprivate " }
         return modifier(forStatic: isStatic)
-    }
-}
-
-enum Identifier {
-    static func isValid(_ text: String) -> Bool {
-        text.wholeMatch(of: #/[A-Za-z_][A-Za-z0-9_]*/#) != nil
-    }
-
-    static func isLowerCamelCase(_ text: String) -> Bool {
-        text.wholeMatch(of: #/[a-z][A-Za-z0-9]*/#) != nil
     }
 }
 
@@ -104,11 +81,7 @@ struct TypeShape {
         while let type = current {
             switch type.as(TypeSyntaxEnum.self) {
             case let .attributedType(attributed):
-                sendable = sendable || attributed.attributes.contains { element in
-                    guard case let .attribute(attribute) = element else { return false }
-
-                    return Self.lastSegment(attribute.attributeName.trimmedDescription) == "Sendable"
-                }
+                sendable = sendable || attributed.attributes.facts.contains { $0.name == "Sendable" }
                 current = attributed.baseType
 
             case let .optionalType(optional):
@@ -165,21 +138,21 @@ struct TypeShape {
     static func isPreferenceKey(_ type: TypeSyntax?) -> Bool {
         guard let type else { return false }
 
-        switch type.as(TypeSyntaxEnum.self) {
+        return switch type.as(TypeSyntaxEnum.self) {
         case .identifierType, .memberType:
-            return baseName(type) == "PreferenceKey"
+            baseName(type) == "PreferenceKey"
 
         case let .optionalType(optional):
-            return isPreferenceKey(optional.wrappedType)
+            isPreferenceKey(optional.wrappedType)
 
         case let .implicitlyUnwrappedOptionalType(optional):
-            return isPreferenceKey(optional.wrappedType)
+            isPreferenceKey(optional.wrappedType)
 
         case let .attributedType(attributed):
-            return isPreferenceKey(attributed.baseType)
+            isPreferenceKey(attributed.baseType)
 
         default:
-            return false
+            false
         }
     }
 
@@ -281,10 +254,26 @@ struct AttributeFacts {
     func literal(_ label: String? = nil) -> String? { try? arguments.string(label) }
 }
 
+extension AttributeListSyntax {
+    var facts: [AttributeFacts] {
+        compactMap { element in
+            guard case let .attribute(attribute) = element else { return nil }
+
+            return AttributeFacts(attribute)
+        }
+    }
+}
+
 private let invalidationOwners: Set<String> = [
     "State", "StateObject", "ObservedObject", "Environment", "EnvironmentObject",
     "FocusState", "GestureState", "Namespace", "ScaledMetric",
 ]
+
+enum MemberStorage {
+    case stored
+    case observed
+    case computed
+}
 
 struct MemberFacts {
     let node: VariableDeclSyntax
@@ -295,28 +284,27 @@ struct MemberFacts {
     let initializer: ExprSyntax?
     let isLet: Bool
     let isStatic: Bool
-    let hasAccessors: Bool
-    let hasOnlyObservers: Bool
+    let storage: MemberStorage
     let attributes: [AttributeFacts]
     let attributeNames: Set<String>
     let isConditional: Bool
 
-    var hasStorage: Bool { !hasAccessors || hasOnlyObservers }
-    var isStored: Bool { !isStatic && hasStorage }
-    var isPlainStored: Bool { !isStatic && !hasAccessors }
+    var hasStorage: Bool { storage != .computed }
+    var isStored: Bool { !isStatic && storage != .computed }
+    var isPlainStored: Bool { !isStatic && storage == .stored }
     var ownsInvalidation: Bool { !attributeNames.isDisjoint(with: invalidationOwners) }
 
     func has(_ attribute: String) -> Bool { attributeNames.contains(attribute) }
     func attribute(_ named: String) -> AttributeFacts? { attributes.first { $0.name == named } }
 
+    func requireUnconditional() throws(Contract) {
+        guard !isConditional else { throw Contract.conditionalMember(name ?? pattern.text) }
+    }
+
     static func rows(of variable: VariableDeclSyntax, isConditional: Bool = false) -> [Self] {
         let isStatic = variable.modifiers.contains { $0.name.tokenKind == .keyword(.static) }
         let isLet = variable.bindingSpecifier.tokenKind == .keyword(.let)
-        let attributes = variable.attributes.compactMap { element -> AttributeFacts? in
-            guard case let .attribute(attribute) = element else { return nil }
-
-            return AttributeFacts(attribute)
-        }
+        let attributes = variable.attributes.facts
         let attributeNames = Set(attributes.map(\.name))
         return variable.bindings.map { binding in
             let type = binding.typeAnnotation?.type
@@ -330,8 +318,7 @@ struct MemberFacts {
                 initializer: binding.initializer?.value,
                 isLet: isLet,
                 isStatic: isStatic,
-                hasAccessors: binding.accessorBlock != nil,
-                hasOnlyObservers: binding.accessorBlock.map { Self.isObserverOnly($0.accessors) } ?? false,
+                storage: storage(of: binding.accessorBlock),
                 attributes: attributes,
                 attributeNames: attributeNames,
                 isConditional: isConditional,
@@ -339,13 +326,15 @@ struct MemberFacts {
         }
     }
 
-    private static func isObserverOnly(_ accessors: AccessorBlockSyntax.Accessors) -> Bool {
-        switch accessors {
+    private static func storage(of block: AccessorBlockSyntax?) -> MemberStorage {
+        guard let block else { return .stored }
+
+        switch block.accessors {
         case .getter:
-            false
+            return .computed
 
         case let .accessors(list):
-            !list.isEmpty && list.allSatisfy { accessor in
+            let observerOnly = !list.isEmpty && list.allSatisfy { accessor in
                 switch accessor.accessorSpecifier.tokenKind {
                 case .keyword(.didSet), .keyword(.willSet):
                     true
@@ -354,6 +343,7 @@ struct MemberFacts {
                     false
                 }
             }
+            return observerOnly ? .observed : .computed
         }
     }
 }
@@ -365,23 +355,41 @@ enum NominalKind: Equatable {
     case actor
     case other
 
-    init(_ node: some DeclGroupSyntax) {
-        if node.is(StructDeclSyntax.self) {
-            self = .struct
-        } else if node.is(ClassDeclSyntax.self) {
-            self = .class
-        } else if node.is(EnumDeclSyntax.self) {
-            self = .enum
-        } else if node.is(ActorDeclSyntax.self) {
-            self = .actor
-        } else {
-            self = .other
-        }
-    }
-
     var isClass: Bool { self == .class }
     var isStruct: Bool { self == .struct }
     var isEnum: Bool { self == .enum }
+}
+
+struct TypeDeclaration {
+    let kind: NominalKind
+    let name: String
+}
+
+extension DeclSyntax {
+    var typeDeclaration: TypeDeclaration? {
+        if let declaration = self.as(StructDeclSyntax.self) {
+            return TypeDeclaration(kind: .struct, name: declaration.name.text)
+        }
+        if let declaration = self.as(ClassDeclSyntax.self) {
+            return TypeDeclaration(kind: .class, name: declaration.name.text)
+        }
+        if let declaration = self.as(EnumDeclSyntax.self) {
+            return TypeDeclaration(kind: .enum, name: declaration.name.text)
+        }
+        if let declaration = self.as(ActorDeclSyntax.self) {
+            return TypeDeclaration(kind: .actor, name: declaration.name.text)
+        }
+        if let declaration = self.as(ProtocolDeclSyntax.self) {
+            return TypeDeclaration(kind: .other, name: declaration.name.text)
+        }
+        if let declaration = self.as(TypeAliasDeclSyntax.self) {
+            return TypeDeclaration(kind: .other, name: declaration.name.text)
+        }
+        if let declaration = self.as(AssociatedTypeDeclSyntax.self) {
+            return TypeDeclaration(kind: .other, name: declaration.name.text)
+        }
+        return nil
+    }
 }
 
 struct DeclarationFacts {
@@ -396,24 +404,20 @@ struct DeclarationFacts {
     let conditionalCases: [String]
     let nestedEnums: [String: Self]
     let conditionalNestedEnums: Set<String>
-    let declaredFunctions: Set<String>
     let declaredTypes: Set<String>
     let declaresInitializer: Bool
     let declaredNames: Set<String>
 
     init(_ node: some DeclGroupSyntax) {
+        let declaration = DeclSyntax(node)
         access = AccessLevel(node.modifiers)
-        kind = NominalKind(node)
-        typeName = Self.name(of: node)
+        kind = declaration.typeDeclaration?.kind ?? .other
+        typeName = declaration.typeDeclaration?.name
         isFinal = node.modifiers.contains { $0.name.tokenKind == .keyword(.final) }
-        hasMainActor = node.attributes.contains { element in
-            guard case let .attribute(attribute) = element else { return false }
-
-            return TypeShape.lastSegment(attribute.attributeName.trimmedDescription) == "MainActor"
-        }
+        hasMainActor = node.attributes.facts.contains { $0.name == "MainActor" }
         inherited = Set(
-            (node.inheritanceClause?.inheritedTypes ?? []).compactMap {
-                $0.type.trimmedDescription.split(separator: ".").last.map(String.init)
+            (node.inheritanceClause?.inheritedTypes ?? []).map {
+                TypeShape.lastSegment($0.type.trimmedDescription)
             },
         )
 
@@ -439,7 +443,7 @@ struct DeclarationFacts {
                 if item.conditional { conditionalCases.append(contentsOf: names) }
             } else if let function = decl.as(FunctionDeclSyntax.self) {
                 declaredFunctions.insert(function.name.text)
-            } else if let name = Self.nestedTypeName(decl) {
+            } else if let name = decl.typeDeclaration?.name {
                 declaredTypes.insert(name)
             } else if decl.is(InitializerDeclSyntax.self) {
                 declaresInitializer = true
@@ -451,7 +455,6 @@ struct DeclarationFacts {
         self.conditionalCases = conditionalCases
         self.nestedEnums = nestedEnums
         self.conditionalNestedEnums = conditionalNestedEnums
-        self.declaredFunctions = declaredFunctions
         self.declaredTypes = declaredTypes
         self.declaresInitializer = declaresInitializer
         declaredNames = Set(members.compactMap(\.name))
@@ -469,27 +472,6 @@ struct DeclarationFacts {
         }
     }
 
-    private static func name(of node: some DeclGroupSyntax) -> String? {
-        if let declaration = node.as(ClassDeclSyntax.self) { return declaration.name.text }
-        if let declaration = node.as(StructDeclSyntax.self) { return declaration.name.text }
-        if let declaration = node.as(EnumDeclSyntax.self) { return declaration.name.text }
-        if let declaration = node.as(ActorDeclSyntax.self) { return declaration.name.text }
-        if let declaration = node.as(ProtocolDeclSyntax.self) { return declaration.name.text }
-
-        return nil
-    }
-
-    private static func nestedTypeName(_ decl: DeclSyntax) -> String? {
-        if let declaration = decl.as(StructDeclSyntax.self) { return declaration.name.text }
-        if let declaration = decl.as(ClassDeclSyntax.self) { return declaration.name.text }
-        if let declaration = decl.as(ActorDeclSyntax.self) { return declaration.name.text }
-        if let declaration = decl.as(ProtocolDeclSyntax.self) { return declaration.name.text }
-        if let declaration = decl.as(TypeAliasDeclSyntax.self) { return declaration.name.text }
-        if let declaration = decl.as(AssociatedTypeDeclSyntax.self) { return declaration.name.text }
-
-        return nil
-    }
-
     private static func flattened(
         _ items: MemberBlockItemListSyntax,
     ) -> [(decl: DeclSyntax, conditional: Bool)] {
@@ -505,4 +487,134 @@ struct DeclarationFacts {
             }
         }
     }
+}
+
+enum InitializerPolicy {
+    case client
+    case memberwise
+}
+
+struct InitializerPlan {
+    let parameters: [String]
+    let assignments: [String]
+    let access: AccessLevel
+
+    init(_ declaration: DeclarationFacts, policy: InitializerPolicy, access: AccessLevel = .public) throws(Contract) {
+        try declaration.requireIdentifiers()
+        var parameters: [String] = []
+        var assignments: [String] = []
+        for member in declaration.members where member.isStored && !member.ownsInvalidation {
+            try member.requireUnconditional()
+            guard let name = member.name, let type = member.type else {
+                throw policy == .client
+                    ? Contract.clientRequiresSendable(member.name ?? member.pattern.text)
+                    : Contract.explicitType(member.name ?? member.pattern.text)
+            }
+
+            if policy == .client {
+                guard !member.isLet else { throw Contract.clientRequiresVar(name) }
+                guard member.shape.isSendableClosure else { throw Contract.clientRequiresSendable(name) }
+            } else if member.isLet, member.initializer != nil {
+                continue
+            }
+
+            let defaulted = member.initializer.map { " = \($0.trimmedDescription)" }
+                ?? (policy == .memberwise && member.shape.isOptional ? " = nil" : "")
+            let escaping = member.shape.isClosure && !member.shape.isOptional ? "@escaping " : ""
+            parameters.append("\(name): \(escaping)\(type.trimmedDescription)\(defaulted)")
+            assignments.append("self.\(name) = \(name)")
+        }
+        guard !parameters.isEmpty else {
+            throw policy == .client ? Contract.clientEmpty : Contract.memberwiseEmpty
+        }
+
+        self.parameters = parameters
+        self.assignments = assignments
+        self.access = access
+    }
+
+    var text: String {
+        """
+        \(access.modifier)init(
+            \(parameters.joined(separator: ",\n    ")),
+        ) {
+            \(assignments.joined(separator: "\n    "))
+        }
+        """
+    }
+}
+
+struct TransitionRow {
+    let phase: String
+    let event: String
+    let next: String
+}
+
+func transitionRow(of expression: ExprSyntax) -> TransitionRow? {
+    guard let call = expression.as(FunctionCallExprSyntax.self), call.arguments.count == 3 else { return nil }
+
+    func part(_ label: String) -> String? {
+        call.arguments.first { $0.label?.text == label }?.expression.trimmedDescription
+    }
+    guard let phase = part("phase"), let event = part("event"), let next = part("next") else { return nil }
+
+    return TransitionRow(phase: phase, event: event, next: next)
+}
+
+struct ObservedKey {
+    let reference: String
+    let keyPaths: [String]
+}
+
+func observedKeys(_ persisted: [PersistedProperty]) -> [ObservedKey] {
+    var groups = Groups<PersistedProperty>()
+    for member in persisted {
+        groups.add(member, to: member.keyReference)
+    }
+    return groups.rows.map { ObservedKey(reference: $0.key, keyPaths: $0.values.map(\.keyPath)) }
+}
+
+func observationTable(_ className: String, _ keys: [ObservedKey]) -> String {
+    let rows = keys.map { key in
+        let mutations = key.keyPaths.lazy.map { "$0.withMutation(keyPath: \($0)) {}" }.joined(separator: " ")
+        return "(\(key.reference).name, { \(mutations) })"
+    }
+    let body = rows.isEmpty
+        ? "[]"
+        : "[\n\(rows.lazy.map { "        \($0)," }.joined(separator: "\n"))\n    ]"
+    return """
+    internal static var _generatedObservations: [(key: String, invalidate: (\(className)) -> Void)] {
+        \(body)
+    }
+    """
+}
+
+func invalidation(_ keys: [ObservedKey]) -> String {
+    var lines = [
+        "internal func _invalidate(_ keyName: String) -> Bool {",
+        "    switch keyName {",
+    ]
+    for key in keys {
+        lines.append("    case \(key.reference).name:")
+        for keyPath in key.keyPaths {
+            lines.append("        withMutation(keyPath: \(keyPath)) {}")
+        }
+        lines.append("        return true")
+    }
+    lines.append(contentsOf: ["    default:", "        return false", "    }", "}"])
+    return lines.joined(separator: "\n")
+}
+
+func equalityDeclaration(_ names: [String], access: String) -> String {
+    guard !names.isEmpty else { return "\(access)static func == (_: Self, _: Self) -> Bool {\n    true\n}" }
+
+    let comparisons = names.lazy.map { "lhs.\($0) == rhs.\($0)" }.joined(separator: "\n        && ")
+    return "\(access)static func == (lhs: Self, rhs: Self) -> Bool {\n    \(comparisons)\n}"
+}
+
+func hashingDeclaration(_ names: [String], access: String) -> String {
+    guard !names.isEmpty else { return "\(access)func hash(into _: inout Hasher) {}" }
+
+    let combinations = names.lazy.map { "hasher.combine(\($0))" }.joined(separator: "\n    ")
+    return "\(access)func hash(into hasher: inout Hasher) {\n    \(combinations)\n}"
 }

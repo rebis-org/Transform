@@ -1,6 +1,7 @@
 public import Foundation
 import Backend
 import Macros
+import Observation
 
 #if canImport(AppKit)
     public import AppKit
@@ -40,6 +41,7 @@ public enum WorkbenchCommand: String, CaseIterable, Sendable {
     case openGitHubDiscussions = "openGitHubDiscussions"
     case showMainWindow = "showMainWindow"
     case verifyChecksum = "verifyChecksum"
+    case showLog = "showLog"
     case spotlight = "spotlight"
 
     #if canImport(AppKit)
@@ -48,53 +50,166 @@ public enum WorkbenchCommand: String, CaseIterable, Sendable {
         }
     #endif
 
-    private struct Spec {
+    private enum MenuCondition: Sendable {
+        case canRunCurrentOperation
+        case canCancelCurrentOperation
+        case canBrowseArchive
+        case showsToolbar
+        case showsProgressHUD
+
+        var keyPath: KeyPath<AquaMenu, Bool> {
+            switch self {
+            case .canRunCurrentOperation:
+                \.canRunCurrentOperation
+
+            case .canCancelCurrentOperation:
+                \.canCancelCurrentOperation
+
+            case .canBrowseArchive:
+                \.canBrowseArchive
+
+            case .showsToolbar:
+                \.showsToolbar
+
+            case .showsProgressHUD:
+                \.showsProgressHUD
+            }
+        }
+    }
+
+    private enum MenuLabel {
+        case key(String)
+        case toggle(hidden: String, shown: String, condition: MenuCondition)
+    }
+
+    @MemberwiseInit(access: "fileprivate")
+    private struct Row {
         var label: String
-        var menuLabel: String?
+        var menuLabel: MenuLabel?
+        var remappableLabel: String?
         var tooltip: String?
         var symbol: String?
         var finder: String?
         var commander: String?
-        var isToolbarItem = false
-        var isRemappable = false
-        var validation: KeyPath<AquaMenu, Bool>?
+        var isToolbarItem: Bool = false
+        var isRemappable: Bool = false
+        var validation: MenuCondition?
     }
 
-    private static func spec(
-        _ label: String,
-        menuLabel: String? = nil,
-        tooltip: String? = nil,
-        symbol: String? = nil,
-        finder: String? = nil,
-        commander: String? = nil,
-        isToolbarItem: Bool = false,
-        isRemappable: Bool = false,
-        validation: KeyPath<AquaMenu, Bool>? = nil,
-    ) -> Spec {
-        Spec(
-            label: label,
-            menuLabel: menuLabel,
-            tooltip: tooltip,
-            symbol: symbol,
-            finder: finder,
-            commander: commander,
-            isToolbarItem: isToolbarItem,
-            isRemappable: isRemappable,
-            validation: validation,
-        )
-    }
+    private static let rows: [Row] = [
+        operationRow(.archive, finder: "cmd+shift+n", commander: "f5"),
+        operationRow(.unarchive, finder: "cmd+e", commander: "f6"),
+        operationRow(.compress, finder: "cmd+shift+c", commander: "f7"),
+        operationRow(.decompress, finder: "cmd+d", commander: "f8"),
+        Row(
+            label: "browser.title",
+            menuLabel: .key("home.browse"),
+            tooltip: "command.browseArchivesContents",
+            symbol: "archivebox",
+            finder: "cmd+shift+b",
+            commander: "f3",
+            isToolbarItem: true,
+            isRemappable: true,
+            validation: .canBrowseArchive,
+        ),
+        Row(
+            label: "command.mountFinder",
+            finder: "cmd+shift+m",
+            isRemappable: true,
+            validation: .canBrowseArchive,
+        ),
+        Row(
+            label: "settings.title",
+            tooltip: "command.openTransformSettings",
+            symbol: "gearshape",
+            isToolbarItem: true,
+        ),
+        Row(label: "common.close", finder: "cmd+w"),
+        Row(
+            label: "common.toolbar",
+            menuLabel: .toggle(hidden: "menu.showToolbar", shown: "menu.hideToolbar", condition: .showsToolbar),
+            remappableLabel: "command.toggleToolbar",
+            finder: "cmd+opt+t",
+            isRemappable: true,
+        ),
+        Row(label: "menu.customizeToolbar"),
+        Row(
+            label: "command.run",
+            finder: "cmd+r",
+            commander: "f9",
+            isRemappable: true,
+            validation: .canRunCurrentOperation,
+        ),
+        Row(
+            label: "common.cancel",
+            finder: "cmd+.",
+            commander: "f10",
+            isRemappable: true,
+            validation: .canCancelCurrentOperation,
+        ),
+        Row(
+            label: "command.progressPanel",
+            menuLabel: .toggle(hidden: "command.showProgressPanel", shown: "command.hideProgressPanel", condition: .showsProgressHUD),
+        ),
+        Row(label: "settings.viewOptions", finder: "cmd+j"),
+        Row(label: "common.list", finder: "cmd+1"),
+        Row(label: "common.icon", finder: "cmd+2"),
+        Row(label: "browser.column", finder: "cmd+3"),
+        Row(label: "browser.outline", finder: "cmd+4"),
+        Row(label: "common.name"),
+        Row(label: "common.size"),
+        Row(label: "common.kind"),
+        Row(label: "settings.date"),
+        Row(label: "settings.compressedSize"),
+        Row(label: "settings.sortAscending"),
+        Row(label: "settings.sortDescending"),
+        Row(
+            label: "settings.browser.showHidden",
+            finder: "cmd+shift+.",
+            commander: "ctrl+h",
+            isRemappable: true,
+        ),
+        Row(
+            label: "settings.browser.showPathBar",
+            finder: "cmd+opt+p",
+            commander: "f2",
+            isRemappable: true,
+        ),
+        Row(label: "menu.help"),
+        Row(label: "command.githubDiscussions"),
+        Row(label: "menu.showMainWindow", finder: "cmd+n", isRemappable: true),
+        Row(
+            label: "command.checksum",
+            tooltip: "command.checksumTooltip",
+            finder: "cmd+shift+k",
+            commander: "f11",
+            isRemappable: true,
+        ),
+        Row(
+            label: "command.log",
+            tooltip: "command.logTooltip",
+            finder: "cmd+shift+l",
+            isRemappable: true,
+        ),
+        Row(
+            label: "command.spotlight",
+            tooltip: "command.spotlightTooltip",
+            finder: "cmd+shift+p",
+            isRemappable: true,
+        ),
+    ]
 
-    private static func operationSpec(
+    private static func operationRow(
         _ action: ActionRequest,
         finder: String,
         commander: String,
-    ) -> Spec {
-        let row = OperationTable.spec(for: action)
-        return spec(
-            row?.label ?? "operation.\(action.rawValue)",
-            menuLabel: row?.menuLabelKey,
-            tooltip: row?.tooltipKey,
-            symbol: row?.symbol,
+    ) -> Row {
+        let spec = OperationTable.spec(for: action)
+        return Row(
+            label: spec?.label ?? "operation.\(action.rawValue)",
+            menuLabel: spec?.menuLabelKey.map(MenuLabel.key),
+            tooltip: spec?.tooltipKey,
+            symbol: spec?.symbol,
             finder: finder,
             commander: commander,
             isToolbarItem: true,
@@ -102,165 +217,26 @@ public enum WorkbenchCommand: String, CaseIterable, Sendable {
         )
     }
 
-    private var spec: Spec {
-        switch self {
-        case .archive:
-            Self.operationSpec(.archive, finder: "cmd+shift+n", commander: "f5")
-
-        case .unarchive:
-            Self.operationSpec(.unarchive, finder: "cmd+e", commander: "f6")
-
-        case .compress:
-            Self.operationSpec(.compress, finder: "cmd+shift+c", commander: "f7")
-
-        case .decompress:
-            Self.operationSpec(.decompress, finder: "cmd+d", commander: "f8")
-
-        case .browseArchive:
-            Self.spec(
-                "browser.title",
-                menuLabel: "home.browse",
-                tooltip: "command.browseArchivesContents",
-                symbol: "archivebox",
-                finder: "cmd+shift+b",
-                commander: "f3",
-                isToolbarItem: true,
-                isRemappable: true,
-                validation: \.canBrowseArchive,
-            )
-
-        case .mountInFinder:
-            Self.spec(
-                "command.mountFinder",
-                finder: "cmd+shift+m",
-                isRemappable: true,
-                validation: \.canBrowseArchive,
-            )
-
-        case .settings:
-            Self.spec(
-                "settings.title",
-                tooltip: "command.openTransformSettings",
-                symbol: "gearshape",
-                isToolbarItem: true,
-            )
-
-        case .close:
-            Self.spec("common.close", finder: "cmd+w")
-
-        case .toggleToolbar:
-            Self.spec("common.toolbar", finder: "cmd+opt+t", isRemappable: true)
-
-        case .customizeToolbar:
-            Self.spec("menu.customizeToolbar")
-
-        case .runOperation:
-            Self.spec(
-                "command.run",
-                finder: "cmd+r",
-                commander: "f9",
-                isRemappable: true,
-                validation: \.canRunCurrentOperation,
-            )
-
-        case .cancelOperation:
-            Self.spec(
-                "common.cancel",
-                finder: "cmd+.",
-                commander: "f10",
-                isRemappable: true,
-                validation: \.canCancelCurrentOperation,
-            )
-
-        case .toggleProgressHUD:
-            Self.spec("command.progressPanel")
-
-        case .showViewOptions:
-            Self.spec("settings.viewOptions", finder: "cmd+j")
-
-        case .viewModeList:
-            Self.spec("common.list", finder: "cmd+1")
-
-        case .viewModeIcon:
-            Self.spec("common.icon", finder: "cmd+2")
-
-        case .viewModeColumn:
-            Self.spec("browser.column", finder: "cmd+3")
-
-        case .viewModeOutline:
-            Self.spec("browser.outline", finder: "cmd+4")
-
-        case .sortByName:
-            Self.spec("common.name")
-
-        case .sortBySize:
-            Self.spec("common.size")
-
-        case .sortByKind:
-            Self.spec("common.kind")
-
-        case .sortByDate:
-            Self.spec("settings.date")
-
-        case .sortByCompressed:
-            Self.spec("settings.compressedSize")
-
-        case .sortAscending:
-            Self.spec("settings.sortAscending")
-
-        case .sortDescending:
-            Self.spec("settings.sortDescending")
-
-        case .toggleHiddenFiles:
-            Self.spec(
-                "settings.browser.showHidden",
-                finder: "cmd+shift+.",
-                commander: "ctrl+h",
-                isRemappable: true,
-            )
-
-        case .togglePathBar:
-            Self.spec(
-                "settings.browser.showPathBar",
-                finder: "cmd+opt+p",
-                commander: "f2",
-                isRemappable: true,
-            )
-
-        case .showHelp:
-            Self.spec("menu.help")
-
-        case .openGitHubDiscussions:
-            Self.spec("command.githubDiscussions")
-
-        case .showMainWindow:
-            Self.spec("menu.showMainWindow", finder: "cmd+n", isRemappable: true)
-
-        case .verifyChecksum:
-            Self.spec(
-                "command.checksum",
-                tooltip: "command.checksumTooltip",
-                finder: "cmd+shift+k",
-                commander: "f11",
-                isRemappable: true,
-            )
-
-        case .spotlight:
-            Self.spec(
-                "command.spotlight",
-                tooltip: "command.spotlightTooltip",
-                finder: "cmd+shift+p",
-                isRemappable: true,
-            )
+    private var row: Row {
+        guard let index = Self.allCases.firstIndex(of: self) else {
+            preconditionFailure("missing command row for \(rawValue)")
         }
+
+        return Self.rows[index]
     }
 
     public var labelKey: String {
-        spec.label
+        row.label
     }
 
     public var menuLabelKey: String {
-        spec.menuLabel ?? spec.label
+        switch row.menuLabel {
+        case let .key(key):
+            key
+
+        case nil, .toggle:
+            row.label
+        }
     }
 
     public func label(locale: Locale) -> String {
@@ -268,26 +244,20 @@ public enum WorkbenchCommand: String, CaseIterable, Sendable {
     }
 
     public func menuLabel(snapshot: AquaMenu, locale: Locale) -> String {
-        switch self {
-        case .toggleToolbar:
-            LocalizationTable.string(
-                snapshot.showsToolbar ? "menu.hideToolbar" : "menu.showToolbar",
-                locale: locale,
-            )
+        switch row.menuLabel {
+        case let .toggle(hidden, shown, condition):
+            LocalizationTable.string(snapshot[keyPath: condition.keyPath] ? shown : hidden, locale: locale)
 
-        case .toggleProgressHUD:
-            LocalizationTable.string(
-                snapshot.showsProgressHUD ? "command.hideProgressPanel" : "command.showProgressPanel",
-                locale: locale,
-            )
+        case let .key(key):
+            LocalizationTable.string(key, locale: locale)
 
-        default:
-            LocalizationTable.string(menuLabelKey, locale: locale)
+        case nil:
+            LocalizationTable.string(row.label, locale: locale)
         }
     }
 
     public var tooltipKey: String? {
-        spec.tooltip
+        row.tooltip
     }
 
     public func toolTip(locale: Locale) -> String? {
@@ -295,15 +265,15 @@ public enum WorkbenchCommand: String, CaseIterable, Sendable {
     }
 
     public var symbolName: String? {
-        spec.symbol
+        row.symbol
     }
 
     public func builtinKey(for scheme: CommandKeyScheme) -> CommandKey? {
         let token =
             if scheme == .commander {
-                spec.commander ?? spec.finder
+                row.commander ?? row.finder
             } else {
-                spec.finder
+                row.finder
             }
         return token.flatMap(CommandKey.init(token:))
     }
@@ -315,7 +285,7 @@ public enum WorkbenchCommand: String, CaseIterable, Sendable {
     }
 
     public var borrowsFinderKey: Bool {
-        spec.commander == nil
+        row.commander == nil
     }
 
     public static var remappable: [Self] {
@@ -323,7 +293,7 @@ public enum WorkbenchCommand: String, CaseIterable, Sendable {
     }
 
     public var isRemappable: Bool {
-        spec.isRemappable
+        row.isRemappable
     }
 
     public static func duplicateKeys(
@@ -340,18 +310,52 @@ public enum WorkbenchCommand: String, CaseIterable, Sendable {
     }
 
     public var remappableLabelKey: String {
-        if self == .toggleToolbar { "command.toggleToolbar" } else { menuLabelKey }
+        row.remappableLabel ?? menuLabelKey
     }
 
     public var validation: KeyPath<AquaMenu, Bool>? {
-        spec.validation
+        row.validation?.keyPath
     }
 
     public var isToolbarItem: Bool {
-        spec.isToolbarItem
+        row.isToolbarItem
     }
 
     public static var toolbarItems: [Self] {
         allCases.filter(\.isToolbarItem)
+    }
+}
+
+@MemberwiseInit
+public struct AquaMenu: Equatable, Hashable, Sendable {
+    public var canRunCurrentOperation: Bool
+    public var canCancelCurrentOperation: Bool
+    public var canBrowseArchive: Bool
+    public var showsProgressHUD: Bool
+    public var showsToolbar: Bool
+
+    public static let initial = Self(
+        canRunCurrentOperation: false,
+        canCancelCurrentOperation: false,
+
+        canBrowseArchive: true,
+        showsProgressHUD: true,
+        showsToolbar: true,
+    )
+}
+
+@MainActor
+@Observable
+@MemberwiseInit
+public final class AquaMenuState {
+    public var snapshot: AquaMenu = .initial
+    public var locale: Locale = .current
+
+    public func apply(_ snapshot: AquaMenu) {
+        self.snapshot = snapshot
+    }
+
+    public func apply(locale: Locale) {
+        self.locale = locale
     }
 }

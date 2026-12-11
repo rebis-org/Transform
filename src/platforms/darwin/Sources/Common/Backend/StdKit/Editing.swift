@@ -111,40 +111,36 @@ enum KernelRewrite {
         let demand = try rewriteDemand(data, password: password, edits: edits)
 
         return try unsafe withContext(data, password: password, extra: demand.source) { context in
-            var envCapacity = max(demand.envelope, 64 * 1_024 * 1_024)
-            for _ in 0 ..< 2 {
-                guard let envScratch = unsafe malloc(envCapacity) else { throw KernelClient.allocationFailure }
+            var budget = Retry.Budget(
+                initial: max(demand.envelope, 64 * 1_024 * 1_024),
+                ceiling: UInt64(Int.max),
+                rounds: 2,
+            )
+            return try Retry.drive(
+                &budget,
+                isRetryable: { $0.code == .insufficientCapacity },
+                exhausted: { _, _ in KernelClient.kernelError(KERNEL_STATUS_RESOURCE_LIMIT) },
+            ) { envCapacity in
+                guard let envScratch = unsafe malloc(envCapacity) else {
+                    throw KernelClient.allocationFailure
+                }
+
+                defer { unsafe free(envScratch) }
 
                 var env: OpaquePointer?
-                let created = unsafe kernel_env_create(
-                    kernel_arena(ptr: envScratch.assumingMemoryBound(to: UInt8.self), capacity: envCapacity),
+                try kernelCheck(unsafe kernel_env_create(
+                    kernel_arena(
+                        ptr: envScratch.assumingMemoryBound(to: UInt8.self),
+                        capacity: envCapacity,
+                    ),
                     &env,
-                )
-                guard created == KERNEL_STATUS_OK else {
-                    unsafe free(envScratch)
-                    throw KernelClient.kernelError(created)
-                }
+                ))
+                defer { unsafe kernel_env_destroy(unsafe env) }
 
-                do {
-                    let plan = try unsafe buildPlan(env: unsafe env, context: context, edits: edits)
-
-                    nonisolated(unsafe) let handle = unsafe plan
-                    let output = try unsafe run(plan: handle)
-                    unsafe kernel_env_destroy(unsafe env)
-                    unsafe free(envScratch)
-                    return output
-                } catch let error as StdKitError where error.code == .insufficientCapacity {
-                    unsafe kernel_env_destroy(unsafe env)
-                    unsafe free(envScratch)
-                    envCapacity *= 2
-                    continue
-                } catch {
-                    unsafe kernel_env_destroy(unsafe env)
-                    unsafe free(envScratch)
-                    throw error
-                }
+                let plan = try unsafe buildPlan(env: unsafe env, context: context, edits: edits)
+                nonisolated(unsafe) let handle = unsafe plan
+                return try unsafe run(plan: handle)
             }
-            throw KernelClient.kernelError(KERNEL_STATUS_RESOURCE_LIMIT)
         }
     }
 
@@ -158,20 +154,19 @@ enum KernelRewrite {
                 let status = unsafe kernel_rewrite_preview(
                     nil, context, ops.baseAddress, ops.count, &items, &count,
                 )
-                guard status == KERNEL_STATUS_OK else { throw KernelClient.kernelError(status) }
+                try kernelCheck(status)
                 guard let base = unsafe items else { throw KernelClient.kernelError(KERNEL_STATUS_INVALID_DATA) }
 
                 return (0 ..< count).map { index in
                     let raw = unsafe base[index]
                     let name = unsafe kernelText(
-                        unsafe raw.entry.name.ptr,
-                        length: unsafe raw.entry.name.len,
+                        unsafe raw.entry.name,
                         encoding: unsafe raw.entry.name_encoding,
                     ) ?? ""
-                    let payload: Data? = if let pointer = unsafe raw.payload.ptr {
-                        unsafe Data(bytes: pointer, count: unsafe raw.payload.len)
-                    } else {
+                    let payload: Data? = if unsafe raw.payload.ptr == nil {
                         nil
+                    } else {
+                        unsafe Data.copying(raw.payload)
                     }
 
                     return Item(name: name, payload: payload)
@@ -196,7 +191,7 @@ enum KernelRewrite {
                 let status = unsafe kernel_rewrite_demand(
                     context, ops.baseAddress, ops.count, &budget,
                 )
-                guard status == KERNEL_STATUS_OK else { throw KernelClient.kernelError(status) }
+                try kernelCheck(status)
 
                 return RewriteDemand(source: budget.source, envelope: budget.envelope)
             }
@@ -211,7 +206,7 @@ enum KernelRewrite {
         try unsafe withCOperations(edits) { ops in
             var plan: OpaquePointer?
             let status = unsafe kernel_rewrite_plan(env, context, ops.baseAddress, ops.count, &plan)
-            guard status == KERNEL_STATUS_OK else { throw KernelClient.kernelError(status) }
+            try kernelCheck(status)
 
             return unsafe plan
         }
@@ -237,17 +232,18 @@ enum KernelRewrite {
                 { s, u in unsafe Self.done(s, u) },
                 unsafe Unmanaged.passUnretained(box).toOpaque(),
             )
-            if status != KERNEL_STATUS_OK { throw KernelClient.kernelError(status) }
+            try kernelCheck(status)
 
             let doneStatus = box.status.withLock { $0 }
-            guard doneStatus == KERNEL_STATUS_OK else { throw KernelClient.kernelError(doneStatus) }
+            try kernelCheck(doneStatus)
 
             var response = unsafe kernel_slice(ptr: nil, len: 0)
-            let answered = unsafe kernel_env_plan_response(handle, &response)
-            guard answered == KERNEL_STATUS_OK else { throw KernelClient.kernelError(answered) }
-            guard let base = unsafe response.ptr else { throw KernelClient.kernelError(KERNEL_STATUS_INVALID_DATA) }
+            try kernelCheck(unsafe kernel_env_plan_response(handle, &response))
+            guard unsafe response.ptr != nil else {
+                throw KernelClient.kernelError(KERNEL_STATUS_INVALID_DATA)
+            }
 
-            return unsafe Data(bytes: base, count: unsafe response.len)
+            return unsafe Data.copying(response)
         }
     }
 

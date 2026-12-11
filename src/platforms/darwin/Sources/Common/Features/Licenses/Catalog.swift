@@ -1,9 +1,7 @@
 public import Observation
 public import Shared
 import Backend
-import Design
 import Foundation
-import Macros
 import Substrate
 
 struct CatalogParser {
@@ -129,13 +127,6 @@ private struct CatalogComponent: Decodable {
 }
 
 private struct CatalogDocument: Decodable {
-    private enum CodingKeys: String, CodingKey {
-        case version = "version"
-        case serialNumber = "serialNumber"
-        case components = "components"
-        case properties = "properties"
-    }
-
     let version: Int?
     let serialNumber: String?
     let components: [CatalogComponent]
@@ -147,6 +138,13 @@ private struct CatalogDocument: Decodable {
         serialNumber = try container.decodeIfPresent(String.self, forKey: .serialNumber)
         components = try container.decodeIfPresent([CatalogComponent].self, forKey: .components) ?? []
         properties = try container.decodeIfPresent([CatalogProperty].self, forKey: .properties) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version = "version"
+        case serialNumber = "serialNumber"
+        case components = "components"
+        case properties = "properties"
     }
 }
 
@@ -186,9 +184,7 @@ extension LicensesClient {
             throw licensesLoadFailure(message: error.localizedDescription)
         }
     }
-}
 
-extension LicensesClient {
     public static let failingValue = Self {
         throw ClientFailure.unavailable
     }
@@ -293,11 +289,11 @@ public final class LicensesModel {
         registry.spawn(.load, priority: .utility) { [weak self] in
             do {
                 let bundle = try await client.load()
-                await self?.receive(.success(bundle.components))
-            } catch let error as OperationError {
-                await self?.receive(.failure(error))
+                await self?.apply(.success(bundle.components))
             } catch {
-                await self?.receive(.failure(licensesLoadFailure(message: error.localizedDescription)))
+                let failure = (error as? OperationError)
+                    ?? licensesLoadFailure(message: error.localizedDescription)
+                await self?.apply(.failure(failure))
             }
         }
     }
@@ -310,7 +306,7 @@ public final class LicensesModel {
         LicensesTransition.dismissDetail(&state)
     }
 
-    private func receive(_ result: Result<[LicenseComponent], OperationError>) {
+    private func apply(_ result: Result<[LicenseComponent], OperationError>) {
         LicensesTransition.receive(&state, result)
     }
 }

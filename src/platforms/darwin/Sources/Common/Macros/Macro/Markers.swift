@@ -14,7 +14,7 @@ public struct MarkerMacro: PeerMacro {
 
         let members = MemberFacts.rows(of: variable)
         guard attribute.name != "StorageKey" else {
-            guard members.allSatisfy({ !$0.isStatic && !$0.hasAccessors }) else {
+            guard members.allSatisfy(\.isPlainStored) else {
                 throw Contract.markerNeedsStoredProperty(attribute.name)
             }
             guard members.allSatisfy({ !$0.isLet }) else {

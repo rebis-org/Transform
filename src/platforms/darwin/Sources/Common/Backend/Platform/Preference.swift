@@ -2,10 +2,6 @@ public import Foundation
 import Macros
 import Substrate
 
-private func bundledPassThrough(_ value: PreferenceValue) -> PreferenceValue? {
-    value
-}
-
 @MemberwiseInit(access: "internal")
 package struct PreferenceCodec<Value: Sendable>: Sendable {
     let read: @Sendable (PreferenceStorage, String) -> Value?
@@ -31,7 +27,7 @@ package struct PreferenceKey<Value: Sendable>: Sendable {
         read: @escaping @Sendable (PreferenceStorage, String) -> Value?,
         write: @escaping @Sendable (PreferenceStorage, String, Value) -> Void,
         register: @escaping @Sendable (PreferenceStorage, String, Value) -> Void,
-        bundled: @escaping @Sendable (PreferenceValue) -> PreferenceValue? = bundledPassThrough,
+        bundled: @escaping @Sendable (PreferenceValue) -> PreferenceValue? = \.self,
     ) {
         self.init(
             name: name,
@@ -237,24 +233,12 @@ package struct PreferenceSync<Root> {
         decode: @escaping (Stored) -> Value,
         encode: @escaping (Value) -> Stored,
     ) {
-        let row = Row(keyPath: keyPath, key: key, decode: decode, encode: encode)
-        _pull = { storage, root in row.pull(storage, &root) }
-        _push = { root, storage in row.push(root, storage) }
-    }
-}
-
-private struct Row<Root, Value: Equatable & Sendable, Stored: Equatable & Sendable> {
-    let keyPath: WritableKeyPath<Root, Value>
-    let key: PreferenceKey<Stored>
-    let decode: (Stored) -> Value
-    let encode: (Value) -> Stored
-
-    func pull(_ storage: PreferenceStorage, _ root: inout Root) {
-        root[keyPath: keyPath] = decode(key.value(in: storage))
-    }
-
-    func push(_ root: Root, _ storage: PreferenceStorage) -> Bool {
-        key.update(encode(root[keyPath: keyPath]), in: storage)
+        _pull = { storage, root in
+            root[keyPath: keyPath] = decode(key.value(in: storage))
+        }
+        _push = { root, storage in
+            key.update(encode(root[keyPath: keyPath]), in: storage)
+        }
     }
 }
 
@@ -433,25 +417,13 @@ extension PreferenceStorage {
     }
 }
 
-public enum Defaults: Sendable {
-    case standard
-    case shared
-    case cloud
-}
+@MemberwiseInit(access: "package")
+public struct Defaults: Sendable, Equatable {
+    package let storage: PreferenceStorage
 
-extension Defaults {
-    package var storage: PreferenceStorage {
-        switch self {
-        case .standard:
-            .standardSuite
-
-        case .shared:
-            .sharedSuite
-
-        case .cloud:
-            .cloud
-        }
-    }
+    public static let standard = Self(storage: .standardSuite)
+    public static let shared = Self(storage: .sharedSuite)
+    public static let cloud = Self(storage: .cloud)
 
     public func isForced(_ keyName: String) -> Bool {
         storage.isForced(forKey: keyName)
@@ -567,11 +539,7 @@ public enum BundledDefaults {
     ) {
         guard let url = plistURL(named: plistName),
               let data = try? Data(contentsOf: url),
-              let contents = (unsafe try? PropertyListSerialization.propertyList(
-                  from: data,
-                  options: [],
-                  format: nil,
-              )) as? [String: Any]
+              let contents = PreferenceValue.dictionary(fromPropertyList: data)
         else {
             return
         }
@@ -584,10 +552,8 @@ public enum BundledDefaults {
         }
 
         var filtered: [String: PreferenceValue] = [:]
-        for (name, object) in contents {
-            guard let key = catalog[name], let value = PreferenceValue(propertyList: object),
-                  let stored = key.bundledValue(value)
-            else { continue }
+        for (name, value) in contents {
+            guard let key = catalog[name], let stored = key.bundledValue(value) else { continue }
 
             filtered[name] = stored
         }

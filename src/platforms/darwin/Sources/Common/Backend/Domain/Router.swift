@@ -2,89 +2,134 @@ public import Foundation
 import Macros
 import Substrate
 
-public enum EntryIndex {
-    public enum Backend: String, Codable, CaseIterable, Sendable {
-        case database = "database"
-        case mapped = "mapped"
+public enum Workflow: String, Codable, Hashable, Sendable {
+    case archive = "createArchive"
+    case browseArchive = "browseArchive"
+    case unarchive = "extractArchive"
+    case compress = "compressFile"
+    case decompress = "decompressFile"
+
+    public enum Category: Sendable {
+        case archive
+        case singleFile
     }
 
-    @MemberwiseInit
-    public struct Record: Equatable, Sendable {
-        public var path: String
-        public var name: String
-        public var isDirectory: Bool
-        public var size: UInt64?
-        public var modified: UInt64?
+    private static let categories: [Self: Category] = [
+        .archive: .archive,
+        .browseArchive: .archive,
+        .unarchive: .archive,
+        .compress: .singleFile,
+        .decompress: .singleFile,
+    ]
+
+    public var category: Category {
+        Self.categories[self] ?? .singleFile
     }
 
-    @MemberwiseInit
-    public struct Hit: Equatable, Sendable, Identifiable {
-        public var id: String { "\(archive.fileSystemPath)\u{0}\(entryPath)" }
-        public let archive: URL
-        public let entryPath: String
-        public let isDirectory: Bool
+    public var isSingleFile: Bool {
+        category == .singleFile
+    }
+}
+
+@MemberwiseInit
+public struct OperationSpec: Hashable, Sendable {
+    public let action: ActionRequest
+    public let menuLabelKey: String?
+    public let tooltipKey: String?
+    public let symbol: String
+
+    public var label: String {
+        "operation.\(action.rawValue)"
+    }
+}
+
+public enum OperationTable {
+    public static let rows: [OperationSpec] = [
+        OperationSpec(
+            action: .decompress,
+            menuLabelKey: nil,
+            tooltipKey: "command.decompressSingleCompressedFile",
+            symbol: "square.and.arrow.up",
+        ),
+        OperationSpec(
+            action: .unarchive,
+            menuLabelKey: nil,
+            tooltipKey: "command.unarchiveDestinationFolder",
+            symbol: "tray.and.arrow.up",
+        ),
+        OperationSpec(
+            action: .compress,
+            menuLabelKey: "common.compress",
+            tooltipKey: "command.compressSingleFile",
+            symbol: "square.and.arrow.down",
+        ),
+        OperationSpec(
+            action: .archive,
+            menuLabelKey: "common.archive",
+            tooltipKey: "command.createArchiveSelectedSources",
+            symbol: "tray.and.arrow.down",
+        ),
+    ]
+
+    public static func spec(for action: ActionRequest) -> OperationSpec? {
+        rows.first { $0.action == action }
+    }
+}
+
+@MemberwiseInit
+public struct ActionMenuRow: Hashable, Sendable {
+    public let message: String
+    public let action: ActionRequest
+    public let asksForDestination: Bool
+    public let titleKey: String
+}
+
+extension ActionMenuRow {
+    public var title: String {
+        Localization.string(titleKey)
+    }
+}
+
+public enum ActionMenu {
+    public static let rows: [ActionMenuRow] = OperationTable.rows.flatMap(rows(for:))
+
+    private struct Placement {
+        let suffix: String
+        let asksForDestination: Bool
+        let keySuffix: String
     }
 
-    public enum SearchOutcome: Equatable, Sendable {
-        case hits([Hit])
-        case invalidQuery
-    }
+    private static let placements: [Placement] = [
+        Placement(suffix: "Here", asksForDestination: false, keySuffix: "here"),
+        Placement(suffix: "To", asksForDestination: true, keySuffix: "to"),
+    ]
 
-    struct SearchRequest: Sendable {
-        var query: String
-        var limit: Int
-        var archives: [String]?
-
-        func admit(indexed: Set<String>) async -> Admission {
-            guard limit > 0,
-                  !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            else { return .hits([]) }
-
-            if let archives, archives.isEmpty { return .hits([]) }
-            guard let plan = EntryQuery.plan(query) else { return .invalidQuery }
-
-            let live = await EntryIndex.liveArchivePaths(indexed)
-            let scope = archives.map(Set.init)
-            let allowed = scope.map { $0.intersection(live) } ?? live
-            guard !allowed.isEmpty else { return .hits([]) }
-
-            let filter = scope == nil && allowed == indexed ? nil : allowed.sorted()
-            return .run(plan: plan, allowed: allowed, filter: filter)
+    public static func rows(for spec: OperationSpec) -> [ActionMenuRow] {
+        placements.map { placement in
+            ActionMenuRow(
+                message: "\(spec.action.rawValue)\(placement.suffix)",
+                action: spec.action,
+                asksForDestination: placement.asksForDestination,
+                titleKey: "menu.\(spec.action.rawValue).\(placement.keySuffix)",
+            )
         }
     }
 
-    enum Admission: Sendable {
-        case hits([Hit])
-        case invalidQuery
-        case run(plan: EntryQuery.Plan, allowed: Set<String>, filter: [String]?)
+    public static func row(named message: some StringProtocol) -> ActionMenuRow? {
+        let name = String(message)
+        return rows.first { $0.message == name }
     }
 
-    static func liveArchivePaths(_ paths: Set<String>) async -> Set<String> {
-        await OwnedTask.value(priority: .utility) {
-            let fileManager = FileManager.default
-            return Set(paths.filter { fileManager.fileExists(atPath: $0) })
-        }
+    public static func row(at index: Int) -> ActionMenuRow? {
+        if rows.indices.contains(index) { rows[index] } else { nil }
     }
 
-    protocol Store: Sendable {
-        @discardableResult
-        func replaceArchive(_ archive: URL, records: [Record]) async -> Bool
-
-        @discardableResult
-        func removeAll() async -> Bool
-
-        @discardableResult
-        func replaceAll(_ groups: [(archive: URL, records: [Record])]) async -> Bool
-
-        func archiveCount() async -> Int
-
-        func dump() async -> [(archive: URL, records: [Record])]
-
-        func search(_ query: String, limit: Int, archives: [String]?) async -> SearchOutcome
-
-        func reclassify(_ classifier: EntryType.Classifier) async
+    public static func index(of row: ActionMenuRow) -> Int? {
+        rows.firstIndex(of: row)
     }
+}
 
+extension EntryIndex {
     public final class Router: Sendable {
         public static let shared = Router()
 
@@ -197,7 +242,6 @@ public enum EntryIndex {
         }
     }
 
-    // swiftlint:disable:next prefer_self_in_static_references
     @Client
     public struct Client: Sendable {
         public var index: @Sendable (URL, [Record]) async -> Void

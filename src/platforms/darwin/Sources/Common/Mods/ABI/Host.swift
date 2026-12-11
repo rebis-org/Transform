@@ -52,6 +52,24 @@ public enum ModsHostVersion {
     }
 }
 
+public enum ModsServiceIdentity {
+    public static let suffix = ".mods.service"
+    public static let fallbackBundleIdentifier = "dev.rebis.transform"
+
+    public static func name(for bundleIdentifier: String) -> String {
+        bundleIdentifier + suffix
+    }
+
+    public static func serviceIdentifier(in bundle: Bundle = .main) -> String {
+        let identifier = bundle.bundleIdentifier ?? fallbackBundleIdentifier
+        return identifier.hasSuffix(suffix) ? identifier : name(for: identifier)
+    }
+
+    public static func applicationIdentifier(in bundle: Bundle = .main) -> String {
+        String(serviceIdentifier(in: bundle).dropLast(suffix.count))
+    }
+}
+
 public enum ModsSignals {
     public static func ignorePeerClosure() {
         signal(SIGPIPE, SIG_IGN)

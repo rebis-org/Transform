@@ -3,76 +3,30 @@ package import FileProvider
 import Macros
 import Substrate
 
-@MemberwiseInit(access: "package")
-package struct ArchiveDomainRecord: Sendable {
-    package let path: Path
-    package let bookmark: Data?
+private struct Slots {
+    static let url = Self("archiveURL", "extension-file.archive-url")
+    static let bookmark = Self("archiveBookmark", "extension-file.archive-bookmark")
 
-    private static let urlKeyPrefix = "extension-file.archive-url."
-    private static let bookmarkKeyPrefix = "extension-file.archive-bookmark."
-    private static let userInfoURLKey = "archiveURL"
-    private static let userInfoBookmarkKey = "archiveBookmark"
+    let userInfo: String
+    let suitePrefix: String
 
-    package init?(identifier: String, userInfo: [AnyHashable: Any]?, suite: UserDefaults?) {
-        let storedURL = suite?.string(forKey: Self.urlKeyPrefix + identifier)
-        let storedBookmark = suite?.data(forKey: Self.bookmarkKeyPrefix + identifier)
-
-        #if os(macOS)
-
-            if #available(macOS 15.0, *),
-               let userInfo,
-               let raw = userInfo[Self.userInfoURLKey] as? String,
-               let path = Path(raw) {
-                self.path = path
-                bookmark = (userInfo[Self.userInfoBookmarkKey] as? Data) ?? storedBookmark
-                return
-            }
-        #endif
-        guard let storedURL, let path = Path(storedURL) else { return nil }
-
-        self.path = path
-        bookmark = storedBookmark
+    private init(_ userInfo: String, _ suitePrefix: String) {
+        self.userInfo = userInfo
+        self.suitePrefix = suitePrefix
     }
 
-    @MainActor
-    package init?(domain: NSFileProviderDomain, suite: UserDefaults?) {
-        Self.promoteDefaults(to: domain, suite: suite)
-        self.init(
-            identifier: domain.identifier.rawValue,
-            userInfo: Self.userInfo(of: domain),
-            suite: suite,
-        )
+    func suiteKey(for identifier: String) -> String {
+        suitePrefix + "." + identifier
     }
+}
 
-    @MainActor
-    package static func promoteDefaults(to domain: NSFileProviderDomain, suite: UserDefaults?) {
-        #if os(macOS)
-            guard #available(macOS 15.0, *), let suite else { return }
+private struct ArchiveDomainStorage {
+    let domain: NSFileProviderDomain
+    let suite: UserDefaults?
 
-            let identifier = domain.identifier.rawValue
-            var info = domain.userInfo ?? [:]
-            var changed = false
-            if info[Self.userInfoURLKey] == nil,
-               let storedURL = suite.string(forKey: Self.urlKeyPrefix + identifier) {
-                info[Self.userInfoURLKey] = storedURL
-                changed = true
-            }
-            if info[Self.userInfoBookmarkKey] == nil,
-               let storedBookmark = suite.data(forKey: Self.bookmarkKeyPrefix + identifier) {
-                info[Self.userInfoBookmarkKey] = storedBookmark
-                changed = true
-            }
-            guard info[Self.userInfoURLKey] != nil || info[Self.userInfoBookmarkKey] != nil else { return }
+    var identifier: String { domain.identifier.rawValue }
 
-            if changed {
-                domain.userInfo = info
-            }
-            suite.removeObject(forKey: Self.urlKeyPrefix + identifier)
-            suite.removeObject(forKey: Self.bookmarkKeyPrefix + identifier)
-        #endif
-    }
-
-    package static func userInfo(of domain: NSFileProviderDomain) -> [AnyHashable: Any]? {
+    private var userInfo: [AnyHashable: Any]? {
         #if os(macOS)
             if #available(macOS 15.0, *) {
                 return domain.userInfo
@@ -81,37 +35,104 @@ package struct ArchiveDomainRecord: Sendable {
         return nil
     }
 
-    @MainActor
-    package func write(to domain: NSFileProviderDomain, suite: UserDefaults?) {
-        #if os(macOS)
+    func read() -> ArchiveDomainRecord? {
+        if let raw = userInfo?[Slots.url.userInfo] as? String, let path = Path(raw) {
+            return ArchiveDomainRecord(
+                path: path,
+                bookmark: (userInfo?[Slots.bookmark.userInfo] as? Data)
+                    ?? suite?.data(forKey: Slots.bookmark.suiteKey(for: identifier)),
+            )
+        }
+        guard let raw = suite?.string(forKey: Slots.url.suiteKey(for: identifier)),
+              let path = Path(raw)
+        else { return nil }
 
+        return ArchiveDomainRecord(
+            path: path,
+            bookmark: suite?.data(forKey: Slots.bookmark.suiteKey(for: identifier)),
+        )
+    }
+
+    @MainActor
+    func write(_ record: ArchiveDomainRecord) {
+        #if os(macOS)
             if #available(macOS 15.0, *) {
                 var info = domain.userInfo ?? [:]
-                info[Self.userInfoURLKey] = path.string
-                if let bookmark {
-                    info[Self.userInfoBookmarkKey] = bookmark
+                info[Slots.url.userInfo] = record.path.string
+                if let bookmark = record.bookmark {
+                    info[Slots.bookmark.userInfo] = bookmark
                 }
                 domain.userInfo = info
                 return
             }
         #endif
-        let identifier = domain.identifier.rawValue
-        suite?.set(path.string, forKey: Self.urlKeyPrefix + identifier)
-        if let bookmark {
-            suite?.set(bookmark, forKey: Self.bookmarkKeyPrefix + identifier)
+        suite?.set(record.path.string, forKey: Slots.url.suiteKey(for: identifier))
+        if let bookmark = record.bookmark {
+            suite?.set(bookmark, forKey: Slots.bookmark.suiteKey(for: identifier))
         }
     }
 
     @MainActor
-    package func refresh(_ bookmark: Data, for domain: NSFileProviderDomain, suite: UserDefaults?) {
+    func refresh(_ bookmark: Data) {
         #if os(macOS)
-
             if #available(macOS 15.0, *) {
-                domain.userInfo?[Self.userInfoBookmarkKey] = bookmark
+                domain.userInfo?[Slots.bookmark.userInfo] = bookmark
                 return
             }
         #endif
-        suite?.set(bookmark, forKey: Self.bookmarkKeyPrefix + domain.identifier.rawValue)
+        suite?.set(bookmark, forKey: Slots.bookmark.suiteKey(for: identifier))
+    }
+
+    @MainActor
+    func promote() {
+        #if os(macOS)
+            guard #available(macOS 15.0, *), let suite else { return }
+
+            let storedPath = suite.string(forKey: Slots.url.suiteKey(for: identifier))
+            let storedBookmark = suite.data(forKey: Slots.bookmark.suiteKey(for: identifier))
+            var info = domain.userInfo ?? [:]
+            var changed = false
+            if info[Slots.url.userInfo] == nil, let storedPath {
+                info[Slots.url.userInfo] = storedPath
+                changed = true
+            }
+            if info[Slots.bookmark.userInfo] == nil, let storedBookmark {
+                info[Slots.bookmark.userInfo] = storedBookmark
+                changed = true
+            }
+            guard info[Slots.url.userInfo] != nil || info[Slots.bookmark.userInfo] != nil else { return }
+
+            if changed {
+                domain.userInfo = info
+            }
+            suite.removeObject(forKey: Slots.url.suiteKey(for: identifier))
+            suite.removeObject(forKey: Slots.bookmark.suiteKey(for: identifier))
+        #endif
+    }
+}
+
+@MemberwiseInit(access: "package")
+package struct ArchiveDomainRecord: Sendable {
+    package let path: Path
+    package let bookmark: Data?
+
+    @MainActor
+    package init?(domain: NSFileProviderDomain, suite: UserDefaults?) {
+        let storage = ArchiveDomainStorage(domain: domain, suite: suite)
+        storage.promote()
+        guard let record = storage.read() else { return nil }
+
+        self = record
+    }
+
+    @MainActor
+    package func write(to domain: NSFileProviderDomain, suite: UserDefaults?) {
+        ArchiveDomainStorage(domain: domain, suite: suite).write(self)
+    }
+
+    @MainActor
+    package func refresh(_ bookmark: Data, for domain: NSFileProviderDomain, suite: UserDefaults?) {
+        ArchiveDomainStorage(domain: domain, suite: suite).refresh(bookmark)
     }
 
     package static func resolve(_ data: Data) -> (url: URL, isStale: Bool)? {
@@ -130,13 +151,7 @@ package struct ArchiveDomainRecord: Sendable {
 public final class FileProviderDomainRegistry {
     public static let shared = FileProviderDomainRegistry()
 
-    private let appGroupIdentifier: String?
-
-    private init() {
-        appGroupIdentifier = Bundle.main.object(
-            forInfoDictionaryKey: "ActionExtensionAppGroupIdentifier",
-        ) as? String
-    }
+    private init() {}
 
     static func identifier(for url: URL) -> String {
         "\(url.lastPathComponent)-\(UUID().uuidString)"
@@ -146,13 +161,13 @@ public final class FileProviderDomainRegistry {
         guard url.isFileURL else {
             throw FileProviderDomainError.fileURLExpected
         }
-        guard let appGroupIdentifier, !appGroupIdentifier.isEmpty else {
+        guard let appGroupIdentifier = Transport.appGroupIdentifier, !appGroupIdentifier.isEmpty else {
             throw FileProviderDomainError.missingAppGroup
         }
         guard FileManager.default.containerURL(
                   forSecurityApplicationGroupIdentifier: appGroupIdentifier,
               ) != nil,
-              let suite = UserDefaults(suiteName: appGroupIdentifier)
+              let suite = Transport.sharedDefaults
         else {
             throw FileProviderDomainError.unresolvedAppGroup
         }
@@ -183,11 +198,7 @@ public final class FileProviderDomainRegistry {
                 let suite = UserDefaults(suiteName: appGroupIdentifier)
                 continuation.resume(
                     returning: domains.compactMap { domain in
-                        ArchiveDomainRecord(
-                            identifier: domain.identifier.rawValue,
-                            userInfo: ArchiveDomainRecord.userInfo(of: domain),
-                            suite: suite,
-                        )?.path
+                        ArchiveDomainStorage(domain: domain, suite: suite).read()?.path
                     },
                 )
             }

@@ -23,6 +23,130 @@ public struct ModsSnapshot: Sendable, Equatable, Identifiable {
     public var message: String?
 }
 
+@MemberwiseInit
+public struct ModsPane: Sendable, Equatable, Identifiable {
+    public var id: String
+    public var name: String
+    public var tree: ModsViewIR.Node?
+    public var message: String?
+}
+
+private struct ModsState: Sendable, Equatable {
+    var rows: [ModsSnapshot] = []
+    var failures: [ModsDiscoveryFailure] = []
+    var records = ModsRecords()
+    var failureCounts: [String: Int] = [:]
+    var sessionDisabled: Set<String> = []
+    var revision = 0
+
+    var order: [String] { rows.map(\.id) }
+
+    func row(_ id: String) -> ModsSnapshot? {
+        rows.first { $0.id == id }
+    }
+
+    mutating func reset(failures: [ModsDiscoveryFailure]) {
+        rows.removeAll()
+        records = ModsRecords()
+        failureCounts.removeAll()
+        sessionDisabled.removeAll()
+        self.failures = failures
+    }
+
+    mutating func install(
+        _ discovered: [ModsPackage],
+        keeping: Set<String>,
+        storedOrder: [String],
+        records: ModsRecords,
+        failures: [ModsDiscoveryFailure],
+    ) {
+        self.records = records
+        self.failures = failures
+
+        let byID = Dictionary(discovered.map { ($0.manifest.id, $0) }) { first, _ in first }
+        let ids = Set(byID.keys)
+        var order: [String] = []
+        var seen = Set<String>()
+        for id in storedOrder where ids.contains(id) && seen.insert(id).inserted {
+            order.append(id)
+        }
+        for package in discovered where seen.insert(package.manifest.id).inserted {
+            order.append(package.manifest.id)
+        }
+
+        let previous = Dictionary(rows.map { ($0.id, $0) }) { first, _ in first }
+        rows = order.compactMap { id in
+            if keeping.contains(id), let row = previous[id] {
+                return row
+            }
+            guard let package = byID[id] else { return nil }
+
+            return ModsSnapshot(
+                id: id,
+                name: package.manifest.name,
+                version: package.manifest.version,
+                frontend: package.manifest.frontend,
+                state: .disabled,
+                message: nil,
+            )
+        }
+
+        failureCounts = failureCounts.filter { ids.contains($0.key) }
+        sessionDisabled.formIntersection(ids)
+    }
+
+    mutating func update(_ id: String, state: ModsSnapshot.State, message: String?) {
+        guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
+
+        rows[index].state = state
+        rows[index].message = message
+    }
+
+    mutating func move(_ id: String, by offset: Int) -> Bool {
+        guard let index = rows.firstIndex(where: { $0.id == id }) else { return false }
+
+        let target = index + offset
+        guard rows.indices.contains(target) else { return false }
+
+        rows.swapAt(index, target)
+        return true
+    }
+
+    mutating func countFailure(_ id: String, limit: Int) -> Int? {
+        let count = (failureCounts[id] ?? 0) + 1
+        failureCounts[id] = count
+        guard count >= limit else { return nil }
+
+        sessionDisabled.insert(id)
+        return count
+    }
+
+    mutating func forget(_ id: String) {
+        failureCounts[id] = nil
+        sessionDisabled.remove(id)
+    }
+
+    mutating func reenable(_ id: String) {
+        guard sessionDisabled.remove(id) != nil else { return }
+
+        failureCounts[id] = 0
+    }
+
+    func isSessionDisabled(_ id: String) -> Bool {
+        sessionDisabled.contains(id)
+    }
+
+    mutating func setRecordEnabled(_ enabled: Bool, for id: String) -> Bool {
+        guard let index = records.entries.firstIndex(where: { $0.id == id }),
+              records.entries[index].enabled != enabled else {
+            return false
+        }
+
+        records.entries[index].enabled = enabled
+        return true
+    }
+}
+
 @MainActor
 @Observable
 public final class ModsRegistry {
@@ -40,16 +164,15 @@ public final class ModsRegistry {
     private var guests: [String: ModsGuest] = [:]
     private let helperURL: URL?
     private let transportFactory: @MainActor (URL) -> any ModsTransport
-    private let orderStore: UserDefaults
+    private let order: ModsOrder
     private var recordStore: ModsRecordStore?
     private let limits: @MainActor () -> [String: Int]
-    private static let orderKey = "dev.rebis.transform.mods.order"
     private var listingCache: (key: ListingCacheKey, result: ModsClient.ListingResult)?
     private let gate = AsyncMutex()
     private let listingGate = AsyncMutex()
     private let live = Locked(Live())
 
-    public var mods: [ModsSnapshot] { state.mods }
+    public var mods: [ModsSnapshot] { state.rows }
     public var failures: [ModsDiscoveryFailure] { state.failures }
     public var revision: Int { state.revision }
     public private(set) var rules: [Exclusions.Rule] = []
@@ -62,7 +185,7 @@ public final class ModsRegistry {
     ) {
         self.helperURL = helperURL
         self.transportFactory = transportFactory
-        self.orderStore = orderStore
+        order = ModsOrder(defaults: orderStore)
         self.limits = limits
     }
 
@@ -89,7 +212,7 @@ public final class ModsRegistry {
     }
 
     public var isReady: Bool {
-        state.mods.contains { $0.state == .active }
+        state.rows.contains { $0.state == .active }
     }
 
     public var client: ModsClient {
@@ -122,17 +245,7 @@ public final class ModsRegistry {
             let id = guest.package.manifest.id
             let name = state.row(id)?.name ?? guest.package.manifest.name
             let context = ModsJSON.object(["locale": .string(Locale.current.identifier)])
-            let tree: ModsViewIR.Node? = if let response = await guest.call(.uiRender, payload: context),
-                                            response.status == .ok,
-                                            let nodes = response.value?["nodes"] {
-                ModsViewIR.decode(
-                    nodes,
-                    nodeBudget: guest.effectiveLimits[.uiNodes],
-                    labelBytes: guest.effectiveLimits[.labelBytes],
-                )
-            } else {
-                nil
-            }
+            let tree = await decodeTree(guest.call(.uiRender, payload: context), guest)
 
             panes.append(ModsPane(
                 id: id,
@@ -146,16 +259,12 @@ public final class ModsRegistry {
 
     public func uiEvent(_ id: String, action: String, isOn: Bool) async -> ModsViewIR.Node? {
         guard let guest = guests[id], isUIProvider(guest),
-              let response = await guest.call(
-                  .uiEvent,
-                  payload: .object(["action": .string(action), "isOn": .bool(isOn)]),
-              ),
-              response.status == .ok,
-              let nodes = response.value?["nodes"],
-              let node = ModsViewIR.decode(
-                  nodes,
-                  nodeBudget: guest.effectiveLimits[.uiNodes],
-                  labelBytes: guest.effectiveLimits[.labelBytes],
+              let node = await decodeTree(
+                  guest.call(
+                      .uiEvent,
+                      payload: .object(["action": .string(action), "isOn": .bool(isOn)]),
+                  ),
+                  guest,
               ) else {
             return nil
         }
@@ -164,11 +273,20 @@ public final class ModsRegistry {
         return node
     }
 
+    private func decodeTree(_ response: ModsResponse?, _ guest: ModsGuest) -> ModsViewIR.Node? {
+        guard let response, response.status == .ok, let nodes = response.value?["nodes"] else { return nil }
+
+        return ModsViewIR.decode(
+            nodes,
+            nodeBudget: guest.effectiveLimits[.uiNodes],
+            labelBytes: guest.effectiveLimits[.labelBytes],
+        )
+    }
+
     public func move(id: String, by offset: Int) {
         guard state.move(id, by: offset) else { return }
 
-        orderStore.set(state.order, forKey: Self.orderKey)
-        rebuildRules()
+        order.save(state.order)
         publish()
     }
 
@@ -191,7 +309,6 @@ public final class ModsRegistry {
             guests.removeAll()
             recordStore = nil
             state.reset(failures: [ModsDiscoveryFailure(directory: root, message: error.message)])
-            rebuildRules()
             publish()
             Log.shared.emit(
                 "mods.scan.failed",
@@ -234,11 +351,10 @@ public final class ModsRegistry {
             state.install(
                 discovered,
                 keeping: keeping,
-                storedOrder: orderStore.stringArray(forKey: Self.orderKey) ?? [],
+                storedOrder: order.ids,
                 records: reconciliation.records,
                 failures: result.failures,
             )
-            rebuildRules()
             publish()
 
             for package in discovered where reconciliation.records.isEnabled(package) {
@@ -300,7 +416,6 @@ public final class ModsRegistry {
             state.update(id, state: .disabled, message: "The mod is disabled after \(count) failures.")
         }
 
-        rebuildRules()
         publish()
     }
 
@@ -310,7 +425,6 @@ public final class ModsRegistry {
         await guest.deactivate()
         state.update(id, state: .disabled, message: nil)
         setRecordEnabled(false, for: id)
-        rebuildRules()
         publish()
     }
 
@@ -375,7 +489,7 @@ public final class ModsRegistry {
 
     private func refusal(for guest: ModsGuest) -> String? {
         let caps = guest.sessionLimits
-        let active = state.mods.filter {
+        let active = state.rows.filter {
             $0.state == .active && $0.id != guest.package.manifest.id
         }.count
         if active >= caps[.activeMods] {
@@ -387,7 +501,7 @@ public final class ModsRegistry {
             return nil
         }
 
-        let other = state.mods.contains { row in
+        let other = state.rows.contains { row in
             guard row.id != guest.package.manifest.id, row.state == .active,
                   let other = guests[row.id] else { return false }
 
@@ -412,11 +526,8 @@ public final class ModsRegistry {
         state.order.compactMap { guests[$0] }
     }
 
-    private func rebuildRules() {
-        rules = orderedGuests.flatMap(\.rules)
-    }
-
     private func publish() {
+        rules = orderedGuests.flatMap(\.rules)
         state.revision += 1
         let snapshot = Live(rules: rules, revision: state.revision)
         live.withLock { $0 = snapshot }
@@ -453,12 +564,4 @@ public final class ModsRegistry {
             ],
         )
     }
-}
-
-@MemberwiseInit
-public struct ModsPane: Sendable, Equatable, Identifiable {
-    public var id: String
-    public var name: String
-    public var tree: ModsViewIR.Node?
-    public var message: String?
 }

@@ -11,6 +11,7 @@ import Shared
 package struct ArchiveBrowserSheet: View {
     @Bindable package var model: BrowserModel
     let assistantEnabled: Bool
+    // periphery:ignore
     @State private var sheetHeight: CGFloat = 0
     @State private var passwordEntry: String = ""
     @State private var assistantSearch: Bool = false
@@ -474,22 +475,13 @@ package struct ArchiveBrowserSheet: View {
     }
 
     private func assistantFilterSummary(_ filter: ArchiveFilterSpec) -> String {
-        var parts: [String] = []
-        if let name = filter.nameContains {
-            parts.append(#localized("browser.filterNameContains", name))
-        }
-        if let exts = filter.pathExtensions {
-            parts.append(".\(exts.joined(separator: ", ."))")
-        }
-        if let min = filter.minBytes {
-            parts.append(#localized("browser.filterMinSize", Formatting.byteCount(UInt64(clamping: min))))
-        }
-        if let max = filter.maxBytes {
-            parts.append(#localized("browser.filterMaxSize", Formatting.byteCount(UInt64(clamping: max))))
-        }
-        if let days = filter.modifiedWithinDays {
-            parts.append(#localized("browser.filterModifiedWithinDays", days))
-        }
+        let parts = [
+            filter.nameContains.map { #localized("browser.filterNameContains", $0) },
+            filter.pathExtensions.map { ".\($0.joined(separator: ", ."))" },
+            filter.minBytes.map { #localized("browser.filterMinSize", Formatting.byteCount(UInt64(clamping: $0))) },
+            filter.maxBytes.map { #localized("browser.filterMaxSize", Formatting.byteCount(UInt64(clamping: $0))) },
+            filter.modifiedWithinDays.map { #localized("browser.filterModifiedWithinDays", $0) },
+        ].compactMap(\.self)
         return parts.isEmpty
             ? #localized("browser.assistantFilter")
             : parts.joined(separator: ", ")

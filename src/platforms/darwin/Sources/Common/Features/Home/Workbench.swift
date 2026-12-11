@@ -216,7 +216,7 @@ extension RecentArchivesClient {
         (defaults.stringArray(forKey: listKey) ?? []).compactMap(URL.init(string:))
     }
 
-    private static func storeURLs(_ urls: [URL]) {
+    private static func storeURLs(_ urls: some Sequence<URL>) {
         defaults.set(urls.map(\.absoluteString), forKey: listKey)
     }
 
@@ -225,10 +225,7 @@ extension RecentArchivesClient {
             guard remember else { return }
 
             Bookmarks.shared.store(url)
-            var list = storedURLs().map(\.absoluteString)
-            list.removeAll { $0 == url.absoluteString }
-            list.insert(url.absoluteString, at: 0)
-            defaults.set(Array(list.prefix(limit)), forKey: listKey)
+            storeURLs(([url] + storedURLs().filter { $0 != url }).prefix(limit))
         },
         load: { storedURLs() },
         clear: {
@@ -353,13 +350,16 @@ public enum SampleArchive {
     }
 
     private static func le16(_ value: UInt16) -> Data {
-        var little = value.littleEndian
-        return unsafe Data(bytes: &little, count: 2)
+        Data([UInt8(truncatingIfNeeded: value), UInt8(truncatingIfNeeded: value >> 8)])
     }
 
     private static func le32(_ value: UInt32) -> Data {
-        var little = value.littleEndian
-        return unsafe Data(bytes: &little, count: 4)
+        Data([
+            UInt8(truncatingIfNeeded: value),
+            UInt8(truncatingIfNeeded: value >> 8),
+            UInt8(truncatingIfNeeded: value >> 16),
+            UInt8(truncatingIfNeeded: value >> 24),
+        ])
     }
 
     private static let crcTable: [UInt32] = (UInt8(0) ... 255).map { byte in
@@ -375,14 +375,6 @@ public enum SampleArchive {
     }
 
     private static func crc32(_ data: Data) -> UInt32 {
-        if #available(macOS 26, iOS 26, *) {
-            let span = data.span
-            var crc: UInt32 = 0xFFFF_FFFF
-            for index in span.indices {
-                crc = crcStep(crc, span[index])
-            }
-            return crc ^ 0xFFFF_FFFF
-        }
         var crc: UInt32 = 0xFFFF_FFFF
         for byte in data {
             crc = crcStep(crc, byte)

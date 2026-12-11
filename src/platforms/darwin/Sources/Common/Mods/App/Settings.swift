@@ -31,6 +31,7 @@ public struct ModsSettingsView: View {
     }
 }
 
+@MemberwiseInit(access: "fileprivate")
 private struct ModsSettingsContent: View {
     private enum SampleAction: Hashable {
         case install
@@ -45,11 +46,6 @@ private struct ModsSettingsContent: View {
     @State private var showsFolderPicker = false
 
     @State private var panes: [ModsPane] = []
-
-    init(registry: ModsRegistry, settings: AppSettingsModel?) {
-        self.registry = registry
-        self.settings = settings
-    }
 
     var body: some View {
         Form {
@@ -285,6 +281,7 @@ private struct ModsLimitsSection: View {
     }
 }
 
+@MemberwiseInit(access: "fileprivate")
 private struct ModRow: View {
     private enum Activation: Hashable {
         case activate
@@ -295,12 +292,6 @@ private struct ModRow: View {
     let mod: ModsSnapshot
     let index: Int
     @State private var pendingActivation: Activation?
-
-    init(registry: ModsRegistry, mod: ModsSnapshot, index: Int) {
-        self.registry = registry
-        self.mod = mod
-        self.index = index
-    }
 
     var body: some View {
         ValueRow {

@@ -7,6 +7,22 @@ enum StdKitCryptoCause: Sendable {
     case kdfLimit
     case passwordLifetime
     case unsupportedAlgorithm
+
+    var error: StdKitError {
+        switch self {
+        case .kdfLimit:
+            .cryptoKDFLimit()
+
+        case .passwordLifetime:
+            .cryptoPasswordLifetime()
+
+        case .unsupportedAlgorithm:
+            .cryptoUnsupportedAlgorithm()
+
+        case .wrongPassword:
+            .wrongPassword()
+        }
+    }
 }
 
 public struct StdKitError: Error, ErrorChain, LocalizedError, Sendable {
@@ -231,35 +247,35 @@ extension StdKitError {
             return refusal
         }
         if let cryptoCause {
-            return cryptoFailure(of: cryptoCause)
+            return cryptoCause.error
         }
-        switch StdKitStatusCode(rawValue: status) {
+        return switch StdKitStatusCode(rawValue: status) {
         case .insufficientCapacity:
-            return .insufficientCapacity(required: required, available: available)
+            .insufficientCapacity(required: required, available: available)
 
         case .invalidCall:
-            return .invalidCall(context)
+            .invalidCall(context)
 
         case .invalidData:
-            return .invalidData(context)
+            .invalidData(context)
 
         case .integrityFailure:
-            return .integrityFailure(context)
+            .integrityFailure(context)
 
         case .ioFailure:
-            return .ioFailure(downstreamStatus: downstreamStatus)
+            .ioFailure(downstreamStatus: downstreamStatus)
 
         case .resourceLimit:
-            return .resourceLimit(context)
+            .resourceLimit(context)
 
         case .cancelled:
-            return .cancelled()
+            .cancelled()
 
         case .conflict:
-            return .conflict()
+            .conflict()
 
         default:
-            return .internalFailure(context)
+            .internalFailure(context)
         }
     }
 
@@ -282,22 +298,6 @@ extension StdKitError {
 
         default:
             return nil
-        }
-    }
-
-    private static func cryptoFailure(of cause: StdKitCryptoCause) -> Self {
-        switch cause {
-        case .wrongPassword:
-            .wrongPassword()
-
-        case .kdfLimit:
-            .cryptoKDFLimit()
-
-        case .passwordLifetime:
-            .cryptoPasswordLifetime()
-
-        case .unsupportedAlgorithm:
-            .cryptoUnsupportedAlgorithm()
         }
     }
 }
@@ -330,41 +330,18 @@ enum DiagnosticSlot: Int, CaseIterable {
     case cryptoPasswordLifetime = 8
     case cryptoUnsupportedAlgorithm = 9
 
-    static let ids: [StdKitID] = allCases.map(\.id)
-
-    var id: StdKitID {
-        switch self {
-        case .requiredCapacity:
-            .diagnosticRequiredCapacity
-
-        case .availableCapacity:
-            .diagnosticAvailableCapacity
-
-        case .downstreamStatus:
-            .diagnosticDownstreamStatus
-
-        case .subject:
-            .diagnosticSubject
-
-        case .cryptoWrongPassword:
-            .diagnosticCryptoWrongPassword
-
-        case .workspaceRequiredCapacity:
-            .diagnosticWorkspaceRequiredCapacity
-
-        case .workspaceAvailableCapacity:
-            .diagnosticWorkspaceAvailableCapacity
-
-        case .cryptoKDFLimit:
-            .diagnosticCryptoKDFLimit
-
-        case .cryptoPasswordLifetime:
-            .diagnosticCryptoPasswordLifetime
-
-        case .cryptoUnsupportedAlgorithm:
-            .diagnosticCryptoUnsupportedAlgorithm
-        }
-    }
+    static let ids: [StdKitID] = [
+        .diagnosticRequiredCapacity,
+        .diagnosticAvailableCapacity,
+        .diagnosticDownstreamStatus,
+        .diagnosticSubject,
+        .diagnosticCryptoWrongPassword,
+        .diagnosticWorkspaceRequiredCapacity,
+        .diagnosticWorkspaceAvailableCapacity,
+        .diagnosticCryptoKDFLimit,
+        .diagnosticCryptoPasswordLifetime,
+        .diagnosticCryptoUnsupportedAlgorithm,
+    ]
 }
 
 extension StdKitCallOutcome {
@@ -405,25 +382,14 @@ extension StdKitCallOutcome {
 
             workspaceRequiredCapacity: workspaceRequired == 0 ? nil : workspaceRequired,
             workspaceAvailableCapacity: workspaceRequired == 0 ? nil : value(.workspaceAvailableCapacity),
-            cryptoCause: cryptoCause(
-                wrongPassword: value(.cryptoWrongPassword) != 0,
-                kdfLimit: value(.cryptoKDFLimit) != 0,
-                passwordLifetime: value(.cryptoPasswordLifetime) != 0,
-                unsupportedAlgorithm: value(.cryptoUnsupportedAlgorithm) != 0,
-            ),
+            cryptoCause: Self.cryptoCauseSlots.first { value($0.slot) != 0 }?.cause,
         )
     }
 
-    private static func cryptoCause(
-        wrongPassword: Bool,
-        kdfLimit: Bool,
-        passwordLifetime: Bool,
-        unsupportedAlgorithm: Bool,
-    ) -> StdKitCryptoCause? {
-        if unsupportedAlgorithm { return .unsupportedAlgorithm }
-        if kdfLimit { return .kdfLimit }
-        if passwordLifetime { return .passwordLifetime }
-        if wrongPassword { return .wrongPassword }
-        return nil
-    }
+    private static let cryptoCauseSlots: [(slot: DiagnosticSlot, cause: StdKitCryptoCause)] = [
+        (.cryptoUnsupportedAlgorithm, .unsupportedAlgorithm),
+        (.cryptoKDFLimit, .kdfLimit),
+        (.cryptoPasswordLifetime, .passwordLifetime),
+        (.cryptoWrongPassword, .wrongPassword),
+    ]
 }

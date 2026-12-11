@@ -38,9 +38,9 @@ enum PresetsSections {
 
 package struct PresetsSettingsPane: View {
     let model: SettingsModel
-    @State private var editing: PresetEditorTarget?
-    @State private var deleting: PresetDeleteTarget?
-    @State private var naming: ConfigurationNaming?
+    @State private var editing: PresetTarget?
+    @State private var deleting: PresetTarget?
+    @State private var naming: NamingRequest?
     @State private var nameDraft = ""
 
     package init(model: SettingsModel) { self.model = model }
@@ -54,39 +54,19 @@ package struct PresetsSettingsPane: View {
             }
             .groupedForm()
             .sheet(item: $editing) { target in
-                switch target {
-                case let .archivePreset(side, preset):
-                    ArchivePresetEditor(
-                        side: side,
-                        preset: preset,
-                        inheritedRuleCount: model.settings.exclusion.effectiveRules.count,
-                        cancel: { editing = nil },
-                        save: { save(preset: $0, side: side, replacing: preset.id) },
-                    )
-
-                case let .extract(preset):
-                    ExtractPresetEditor(
-                        preset: preset,
-                        cancel: { editing = nil },
-                        save: { saveExtractPreset($0, replacing: preset.id) },
-                    )
-                }
+                target.editor(
+                    inheritedRuleCount: model.settings.exclusion.effectiveRules.count,
+                    cancel: { editing = nil },
+                    saveArchive: { save($0, at: target) },
+                    saveExtract: { save($0, at: target) },
+                )
             }
             .alert(
                 #localized("settings.presets.delete"),
                 isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
             ) {
                 Button(#localized("common.delete"), role: .destructive) {
-                    switch deleting {
-                    case let .archivePreset(side, preset):
-                        archiveStore(side).storage.remove(preset.id)
-
-                    case let .extract(preset):
-                        extractStore.storage.remove(preset.id)
-
-                    case nil:
-                        break
-                    }
+                    deleting?.remove(from: model)
                     deleting = nil
                 }
                 .accessibilityIdentifier("settings.presets.delete.confirm")
@@ -106,232 +86,84 @@ package struct PresetsSettingsPane: View {
     }
 
     private func archiveSection(_ side: ArchivePresetSide) -> some View {
-        let store = archiveStore(side)
-        let presets = store.storage.presets
+        let workspace = model.presetWorkspace(side)
+        let presets = workspace.storage.presets
         let prefix = "settings.presets.\(side.rawValue)"
 
-        return Section {
-            PresetSectionBody(
-                isEmpty: presets.isEmpty,
-                addTitle: side.addKey,
-                addIdentifier: "\(prefix).add",
-                onAdd: { editing = .archivePreset(side, side.blankPreset) },
-            ) {
-                Picker(#localized("settings.presets.defaultSelection"), selection: defaultChoice(store, side: side)) {
-                    Text(#localized("settings.presets.lastUsed")).tag(PresetDefaultChoice.lastUsed)
-                    ForEach(presets) { preset in
-                        Text(configurationLabel(preset.name, preset.kind)).tag(PresetDefaultChoice.preset(preset.id))
-                    }
-                }
-                .accessibilityIdentifier("\(prefix).defaultSelection")
-            } rows: {
-                ForEach(Array(presets.enumerated()), id: \.element.id) { index, preset in
-                    PresetRow(
-                        identifierPrefix: "\(prefix).\(preset.id)",
-                        title: preset.name,
-                        caption: "\(kindLabel(preset.kind)) \(preset.format.rawValue.uppercased())",
-                        index: index,
-                        count: presets.count,
-                        kind: preset.kind,
-                        isDefault: preset.isDefault,
-                        actions: archiveActions(side: side, preset: preset, store: store),
-                    )
-                }
-            }
-        } header: {
-            SettingsSectionHeader(PresetsSections.archive(side))
-        } footer: {
-            Text(#localized(side.footnoteKey))
-        }
+        return presetSection(
+            presets,
+            labels: PresetSectionLabels(
+                section: PresetsSections.archive(side),
+                prefix: prefix,
+                addKey: side.addKey,
+                footnoteKey: side.footnoteKey,
+            ),
+            name: { $0.name },
+            caption: { "\(configurationKindLabel($0.kind)) \($0.format.rawValue.uppercased())" },
+            kind: { $0.kind },
+            defaultSelection: defaultSelection(workspace: workspace, side: side),
+            onAdd: { editing = .archive(side, side.blankPreset) },
+            actions: { actions(for: .archive(side, $0)) },
+        )
     }
 
     private var extractSection: some View {
-        let store = extractStore
-        let presets = store.storage.presets
+        let workspace = model.extractPresetWorkspace
+        let presets = workspace.storage.presets
         let prefix = "settings.presets.extract"
 
-        return Section {
-            PresetSectionBody(
-                isEmpty: presets.isEmpty,
-                addTitle: "settings.presets.addUnarchive",
-                addIdentifier: "\(prefix).add",
-                onAdd: { editing = .extract(ExtractPreset(name: "")) },
-            ) {
-                Picker(#localized("settings.presets.defaultSelection"), selection: extractDefaultChoice) {
-                    Text(#localized("settings.presets.lastUsed")).tag(PresetDefaultChoice.lastUsed)
-                    ForEach(presets) { preset in
-                        Text(configurationLabel(preset.name, preset.kind)).tag(PresetDefaultChoice.preset(preset.id))
-                    }
-                }
-                .accessibilityIdentifier("\(prefix).defaultSelection")
-            } rows: {
-                ForEach(Array(presets.enumerated()), id: \.element.id) { index, preset in
-                    PresetRow(
-                        identifierPrefix: "\(prefix).\(preset.id)",
-                        title: preset.name,
-                        caption: kindLabel(preset.kind),
-                        index: index,
-                        count: presets.count,
-                        kind: preset.kind,
-                        isDefault: preset.isDefault,
-                        actions: extractActions(preset: preset, store: store),
-                    )
-                }
-            }
-        } header: {
-            SettingsSectionHeader(PresetsSections.extract)
-        } footer: {
-            Text(#localized("settings.presets.unarchive.footnote"))
-        }
-    }
-
-    private func archiveActions(
-        side: ArchivePresetSide,
-        preset: ArchivePreset,
-        store: ArchivePresetWorkspace,
-    ) -> PresetActions {
-        PresetActions(
-            edit: { editing = .archivePreset(side, preset) },
-            rename: { beginRename(preset, side: side) },
-            duplicate: {
-                var copy = preset
-                copy.id = UUID()
-                copy.name += " " + #localized("settings.presets.copySuffix")
-                copy.isDefault = false
-                store.storage.append(copy)
-            },
-            makeDefault: { store.storage.makeDefault(preset.id) },
-            freeze: { beginFreeze(preset, side: side) },
-            delete: { deleting = .archivePreset(side, preset) },
-            move: { offset in store.storage.move(preset.id, by: offset) },
+        return presetSection(
+            presets,
+            labels: PresetSectionLabels(
+                section: PresetsSections.extract,
+                prefix: prefix,
+                addKey: "settings.presets.addUnarchive",
+                footnoteKey: "settings.presets.unarchive.footnote",
+            ),
+            name: { $0.name },
+            caption: { configurationKindLabel($0.kind) },
+            kind: { $0.kind },
+            defaultSelection: extractDefaultSelection,
+            onAdd: { editing = .extract(ExtractPreset(name: "")) },
+            actions: { actions(for: .extract($0)) },
         )
     }
 
-    private func extractActions(
-        preset: ExtractPreset,
-        store: ExtractPresetWorkspace,
-    ) -> PresetActions {
+    private func actions(for target: PresetTarget) -> PresetActions {
         PresetActions(
-            edit: { editing = .extract(preset) },
-            rename: { beginRename(preset) },
-            duplicate: {
-                var copy = preset
-                copy.id = UUID()
-                copy.name += " " + #localized("settings.presets.copySuffix")
-                copy.isDefault = false
-                store.storage.append(copy)
-            },
-            makeDefault: { store.storage.makeDefault(preset.id) },
-            freeze: { beginFreeze(preset) },
-            delete: { deleting = .extract(preset) },
-            move: { offset in store.storage.move(preset.id, by: offset) },
+            edit: { editing = target },
+            rename: { beginNaming(target, freeze: false) },
+            duplicate: { target.duplicate(in: model) },
+            makeDefault: { target.makeDefault(in: model) },
+            freeze: { beginNaming(target, freeze: true) },
+            delete: { deleting = target },
+            move: { target.move(by: $0, in: model) },
         )
     }
 
-    private func kindLabel(_ kind: ConfigurationKind) -> String {
-        #localized(kind == .prefab ? "settings.presets.kind.prefab" : "settings.presets.kind.preset")
-    }
-
-    private func configurationLabel(_ name: String, _ kind: ConfigurationKind) -> String {
-        "\(kindLabel(kind)) \(name)"
-    }
-
-    private func beginFreeze(_ preset: ArchivePreset, side: ArchivePresetSide) {
-        nameDraft = preset.name
-        naming = .freezeArchive(side, preset)
-    }
-
-    private func beginFreeze(_ preset: ExtractPreset) {
-        nameDraft = preset.name
-        naming = .freezeExtract(preset)
-    }
-
-    private func beginRename(_ preset: ArchivePreset, side: ArchivePresetSide) {
-        nameDraft = preset.name
-        naming = .renameArchive(side, preset)
-    }
-
-    private func beginRename(_ preset: ExtractPreset) {
-        nameDraft = preset.name
-        naming = .renameExtract(preset)
-    }
-
-    private func commitNaming() {
-        let name = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        defer { naming = nil }
-        guard !name.isEmpty, let naming else { return }
-
-        switch naming {
-        case let .freezeArchive(side, preset):
-            var frozen = preset
-            frozen.id = UUID()
-            frozen.name = name
-            frozen.kind = .preset
-            frozen.isDefault = false
-            archiveStore(side).storage.append(frozen)
-
-        case let .freezeExtract(preset):
-            var frozen = preset
-            frozen.id = UUID()
-            frozen.name = name
-            frozen.kind = .preset
-            frozen.isDefault = false
-            extractStore.storage.append(frozen)
-
-        case let .renameArchive(side, preset):
-            var renamed = preset
-            renamed.name = name
-            archiveStore(side).storage.replace(renamed)
-
-        case let .renameExtract(preset):
-            var renamed = preset
-            renamed.name = name
-            extractStore.storage.replace(renamed)
-        }
-    }
-
-    private func archiveStore(_ side: ArchivePresetSide) -> ArchivePresetWorkspace {
-        switch side {
-        case .archive:
-            model.settings.archivePresetWorkspace
-
-        case .compress:
-            model.settings.compressPresetWorkspace
-        }
-    }
-
-    private var extractStore: ExtractPresetWorkspace {
-        model.settings.extractPresetWorkspace
-    }
-
-    private func defaultChoice(
-        _ workspace: ArchivePresetWorkspace,
+    private func defaultSelection(
+        workspace: ArchivePresetWorkspace,
         side: ArchivePresetSide,
     ) -> Binding<PresetDefaultChoice> {
-        Binding(
+        let model = model
+        return Binding(
             get: { workspace.pinnedDefaultID.map(PresetDefaultChoice.preset) ?? .lastUsed },
             set: { choice in
-                switch (side, choice) {
-                case let (.archive, .preset(id)):
+                switch choice {
+                case let .preset(id):
                     workspace.storage.makeDefault(id)
-                    model.settings.archiveSelectionPolicy(.specific)
+                    model.applyPresetSelection(.specific, side)
 
-                case (.archive, .lastUsed):
-                    model.settings.archiveSelectionPolicy(.lastUsed)
-
-                case let (.compress, .preset(id)):
-                    workspace.storage.makeDefault(id)
-                    model.settings.compressSelectionPolicy(.specific)
-
-                case (.compress, .lastUsed):
-                    model.settings.compressSelectionPolicy(.lastUsed)
+                case .lastUsed:
+                    model.applyPresetSelection(.lastUsed, side)
                 }
             },
         )
     }
 
-    private var extractDefaultChoice: Binding<PresetDefaultChoice> {
-        let workspace = extractStore
+    private var extractDefaultSelection: Binding<PresetDefaultChoice> {
+        let workspace = model.extractPresetWorkspace
+        let model = model
         return Binding(
             get: { workspace.pinnedDefaultID.map(PresetDefaultChoice.preset) ?? .lastUsed },
             set: { choice in
@@ -347,47 +179,289 @@ package struct PresetsSettingsPane: View {
         )
     }
 
-    private func save(preset: ArchivePreset, side: ArchivePresetSide, replacing id: UUID) {
+    private func beginNaming(_ target: PresetTarget, freeze: Bool) {
+        nameDraft = target.name
+        let model = model
+        naming = NamingRequest(id: "\(freeze ? "freeze" : "rename").\(target.id)") { name in
+            target.apply(name: name, freeze: freeze, to: model)
+        }
+    }
+
+    private func commitNaming() {
+        let name = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        defer { naming = nil }
+        guard !name.isEmpty, let naming else { return }
+
+        naming.commit(name)
+    }
+
+    private func save(_ preset: ArchivePreset, at target: PresetTarget) {
+        guard case let .archive(side, existing) = target else { return }
+
         var saved = preset
-        saved.id = id
-        archiveStore(side).storage.replace(saved)
+        saved.id = existing.id
+        model.presetWorkspace(side).storage.replace(saved)
         editing = nil
     }
 
-    private func saveExtractPreset(_ preset: ExtractPreset, replacing id: UUID) {
-        var saved = preset
-        saved.id = id
-        extractStore.storage.replace(saved)
+    private func save(_ preset: ExtractPreset, at target: PresetTarget) {
+        guard case .extract = target else { return }
+
+        model.extractPresetWorkspace.storage.replace(preset)
         editing = nil
     }
 }
 
-enum ArchivePresetSide: String {
+enum ArchivePresetSide: String, Sendable {
     case archive = "archive"
     case compress = "compress"
+
+    struct Specification {
+        let allowsFormat: (Format) -> Bool
+        let blank: ArchivePreset
+        let workspace: @MainActor (AppSettingsModel) -> ArchivePresetWorkspace
+        let applySelection: @MainActor (AppSettingsModel, PresetSelectionPolicy) -> Void
+    }
 
     var titleKey: String { "settings.presets.\(rawValue)" }
     var addKey: String { "settings.presets.add\(rawValue.capitalized)" }
     var footnoteKey: String { "settings.presets.\(rawValue).footnote" }
 
-    var allowsFormat: (Format) -> Bool {
+    var specification: Specification {
         switch self {
         case .archive:
-            \.supportsArchiveCreation
+            Specification(
+                allowsFormat: \.supportsArchiveCreation,
+                blank: ArchivePreset(name: "", format: .zip),
+                workspace: { $0.archivePresetWorkspace },
+                applySelection: { $0.archiveSelectionPolicy($1) },
+            )
 
         case .compress:
-            { !$0.isContainer }
+            Specification(
+                allowsFormat: { !$0.isContainer },
+                blank: ArchivePreset(name: "", format: .gzip),
+                workspace: { $0.compressPresetWorkspace },
+                applySelection: { $0.compressSelectionPolicy($1) },
+            )
         }
     }
 
-    var blankPreset: ArchivePreset {
-        switch self {
-        case .archive:
-            ArchivePreset(name: "", format: .zip)
+    var allowsFormat: (Format) -> Bool { specification.allowsFormat }
+    var blankPreset: ArchivePreset { specification.blank }
+}
 
-        case .compress:
-            ArchivePreset(name: "", format: .gzip)
+private func configurationKindLabel(_ kind: ConfigurationKind) -> String {
+    #localized(kind == .prefab ? "settings.presets.kind.prefab" : "settings.presets.kind.preset")
+}
+
+private struct PresetSectionLabels {
+    let section: SettingsSection
+    let prefix: String
+    let addKey: String
+    let footnoteKey: String
+}
+
+@MainActor
+private func presetSection<Preset: OperationPreset>(
+    _ presets: [Preset],
+    labels: PresetSectionLabels,
+    name: @escaping (Preset) -> String,
+    caption: @escaping (Preset) -> String,
+    kind: @escaping (Preset) -> ConfigurationKind,
+    defaultSelection: Binding<PresetDefaultChoice>,
+    onAdd: @escaping () -> Void,
+    actions: @escaping (Preset) -> PresetActions,
+) -> some View {
+    Section {
+        PresetSectionBody(
+            isEmpty: presets.isEmpty,
+            addTitle: labels.addKey,
+            addIdentifier: "\(labels.prefix).add",
+            onAdd: onAdd,
+        ) {
+            Picker(#localized("settings.presets.defaultSelection"), selection: defaultSelection) {
+                Text(#localized("settings.presets.lastUsed")).tag(PresetDefaultChoice.lastUsed)
+                ForEach(presets) { preset in
+                    Text("\(configurationKindLabel(kind(preset))) \(name(preset))")
+                        .tag(PresetDefaultChoice.preset(preset.id))
+                }
+            }
+            .accessibilityIdentifier("\(labels.prefix).defaultSelection")
+        } rows: {
+            ForEach(Array(presets.enumerated()), id: \.element.id) { index, preset in
+                PresetRow(
+                    identifierPrefix: "\(labels.prefix).\(preset.id)",
+                    title: name(preset),
+                    caption: caption(preset),
+                    index: index,
+                    count: presets.count,
+                    kind: kind(preset),
+                    isDefault: preset.isDefault,
+                    actions: actions(preset),
+                )
+            }
         }
+    } header: {
+        SettingsSectionHeader(labels.section)
+    } footer: {
+        Text(#localized(labels.footnoteKey))
+    }
+}
+
+private enum PresetTarget: Identifiable, Sendable {
+    case archive(ArchivePresetSide, ArchivePreset)
+    case extract(ExtractPreset)
+
+    var id: String {
+        switch self {
+        case let .archive(side, preset):
+            "\(side.rawValue).\(preset.id)"
+
+        case let .extract(preset):
+            "extract.\(preset.id)"
+        }
+    }
+
+    var name: String {
+        switch self {
+        case let .archive(_, preset):
+            preset.name
+
+        case let .extract(preset):
+            preset.name
+        }
+    }
+
+    @MainActor
+    func editor(
+        inheritedRuleCount: Int,
+        cancel: @escaping () -> Void,
+        saveArchive: @escaping (ArchivePreset) -> Void,
+        saveExtract: @escaping (ExtractPreset) -> Void,
+    ) -> AnyView {
+        switch self {
+        case let .archive(side, preset):
+            AnyView(ArchivePresetEditor(
+                side: side,
+                preset: preset,
+                inheritedRuleCount: inheritedRuleCount,
+                cancel: cancel,
+                save: saveArchive,
+            ))
+
+        case let .extract(preset):
+            AnyView(ExtractPresetEditor(preset: preset, cancel: cancel, save: saveExtract))
+        }
+    }
+
+    @MainActor
+    func remove(from model: SettingsModel) {
+        switch self {
+        case let .archive(side, preset):
+            model.presetWorkspace(side).storage.remove(preset.id)
+
+        case let .extract(preset):
+            model.extractPresetWorkspace.storage.remove(preset.id)
+        }
+    }
+
+    @MainActor
+    func duplicate(in model: SettingsModel) {
+        switch self {
+        case let .archive(side, preset):
+            var copy = preset
+            copy.id = UUID()
+            copy.name += " " + #localized("settings.presets.copySuffix")
+            copy.isDefault = false
+            model.presetWorkspace(side).storage.append(copy)
+
+        case let .extract(preset):
+            var copy = preset
+            copy.id = UUID()
+            copy.name += " " + #localized("settings.presets.copySuffix")
+            copy.isDefault = false
+            model.extractPresetWorkspace.storage.append(copy)
+        }
+    }
+
+    @MainActor
+    func makeDefault(in model: SettingsModel) {
+        switch self {
+        case let .archive(side, preset):
+            model.presetWorkspace(side).storage.makeDefault(preset.id)
+
+        case let .extract(preset):
+            model.extractPresetWorkspace.storage.makeDefault(preset.id)
+        }
+    }
+
+    @MainActor
+    func move(by offset: Int, in model: SettingsModel) {
+        switch self {
+        case let .archive(side, preset):
+            model.presetWorkspace(side).storage.move(preset.id, by: offset)
+
+        case let .extract(preset):
+            model.extractPresetWorkspace.storage.move(preset.id, by: offset)
+        }
+    }
+
+    @MainActor
+    func apply(name: String, freeze: Bool, to model: SettingsModel) {
+        switch self {
+        case let .archive(side, preset):
+            var preset = preset
+            if freeze {
+                preset.id = UUID()
+                preset.kind = .preset
+                preset.isDefault = false
+            }
+            preset.name = name
+            if freeze {
+                model.presetWorkspace(side).storage.append(preset)
+            } else {
+                model.presetWorkspace(side).storage.replace(preset)
+            }
+
+        case let .extract(preset):
+            var preset = preset
+            if freeze {
+                preset.id = UUID()
+                preset.kind = .preset
+                preset.isDefault = false
+            }
+            preset.name = name
+            if freeze {
+                model.extractPresetWorkspace.storage.append(preset)
+            } else {
+                model.extractPresetWorkspace.storage.replace(preset)
+            }
+        }
+    }
+}
+
+private struct NamingRequest: Identifiable {
+    let id: String
+    let commit: @MainActor @Sendable (String) -> Void
+}
+
+private enum PresetDefaultChoice: Hashable {
+    case lastUsed
+    case preset(UUID)
+}
+
+extension SettingsModel {
+    fileprivate func presetWorkspace(_ side: ArchivePresetSide) -> ArchivePresetWorkspace {
+        side.specification.workspace(settings)
+    }
+
+    fileprivate var extractPresetWorkspace: ExtractPresetWorkspace {
+        settings.extractPresetWorkspace
+    }
+
+    fileprivate func applyPresetSelection(_ policy: PresetSelectionPolicy, _ side: ArchivePresetSide) {
+        side.specification.applySelection(settings, policy)
     }
 }
 
@@ -489,50 +563,191 @@ private struct PresetRow: View {
     }
 }
 
-private enum PresetEditorTarget: Identifiable {
-    case archivePreset(ArchivePresetSide, ArchivePreset)
-    case extract(ExtractPreset)
+private struct PresetEditorFrame<Fields: View>: View {
+    let title: String
+    let canSave: Bool
+    let identifierPrefix: String
+    let onSave: () -> Void
+    let onCancel: () -> Void
+    @ContentBuilder var fields: Fields
 
-    var id: String {
-        switch self {
-        case let .archivePreset(side, preset):
-            "\(side.rawValue).\(preset.id)"
+    var body: some View {
+        #if canImport(AppKit)
+            SheetFrame(
+                title: title,
+                primaryTitle: #localized("common.save"),
+                isPrimaryEnabled: canSave,
+                onPrimary: onSave,
+                onCancel: onCancel,
+            ) { fields }
+                .frame(width: Dimensions.EditorSheet.formWidth)
+                .frame(minHeight: Dimensions.EditorSheet.minHeight)
+        #else
+            Form {
+                fields
+                buttons
+            }
+            .padding()
+            .frame(maxWidth: Dimensions.EditorSheet.formWidth)
+        #endif
+    }
 
-        case let .extract(preset):
-            "extract.\(preset.id)"
+    #if !canImport(AppKit)
+        private var buttons: some View {
+            HStack {
+                Spacer()
+                Button(#localized("common.cancel"), role: .cancel, action: onCancel)
+                    .accessibilityIdentifier("\(identifierPrefix).cancel")
+                Button(#localized("common.save"), action: onSave)
+                    .disabled(!canSave)
+                    .accessibilityIdentifier("\(identifierPrefix).save")
+            }
         }
+    #endif
+}
+
+struct ArchivePresetEditor: View {
+    let side: ArchivePresetSide
+
+    let inheritedRuleCount: Int
+    let cancel: () -> Void
+    let save: (ArchivePreset) -> Void
+    @State private var draft: ArchivePreset
+    @State private var options: ArchiveOperationOptions
+
+    init(
+        side: ArchivePresetSide,
+        preset: ArchivePreset,
+        inheritedRuleCount: Int,
+        cancel: @escaping () -> Void,
+        save: @escaping (ArchivePreset) -> Void,
+    ) {
+        self.side = side
+        self.inheritedRuleCount = inheritedRuleCount
+        self.cancel = cancel
+        self.save = save
+        _draft = State(initialValue: preset)
+        _options = State(initialValue: Self.makeOptions(for: preset))
+    }
+
+    var body: some View {
+        PresetEditorFrame(
+            title: #localized(draft.name.isEmpty ? side.addKey : "settings.presets.edit"),
+            canSave: canSave,
+            identifierPrefix: identifierPrefix,
+            onSave: saveDraft,
+            onCancel: cancel,
+        ) {
+            fields
+        }
+    }
+
+    private var identifierPrefix: String { "settings.presets.\(side.rawValue)" }
+
+    @ContentBuilder private var fields: some View {
+        TextField(#localized("common.name"), text: $draft.name)
+            .accessibilityIdentifier("\(identifierPrefix).name")
+        Picker(#localized("common.format"), selection: $draft.format) {
+            ForEach(Format.allCases.filter(side.allowsFormat), id: \.self) {
+                Text($0.rawValue.uppercased()).tag($0)
+            }
+        }
+        .accessibilityIdentifier("\(identifierPrefix).format")
+        CompressionOptionsEditor(
+            options: $options,
+            format: draft.format,
+            showsOperationOnlyOptions: false,
+            identifierPrefix: identifierPrefix,
+            inheritedRuleCount: inheritedRuleCount,
+        )
+    }
+
+    private var canSave: Bool {
+        !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func saveDraft() {
+        var draft = draft
+        OperationPresetProjection.capture(options, into: &draft)
+        save(draft)
+    }
+
+    private static func makeOptions(for preset: ArchivePreset) -> ArchiveOperationOptions {
+        var options = ArchiveOperationOptions()
+        OperationPresetProjection.apply(preset, to: &options)
+        return options
     }
 }
 
-private enum PresetDefaultChoice: Hashable {
-    case lastUsed
-    case preset(UUID)
-}
+struct ExtractPresetEditor: View {
+    let preset: ExtractPreset
+    let cancel: () -> Void
+    let save: (ExtractPreset) -> Void
+    @State private var draft: ExtractPreset
 
-private enum ConfigurationNaming: Identifiable {
-    case freezeArchive(ArchivePresetSide, ArchivePreset)
-    case renameArchive(ArchivePresetSide, ArchivePreset)
-    case freezeExtract(ExtractPreset)
-    case renameExtract(ExtractPreset)
+    init(preset: ExtractPreset, cancel: @escaping () -> Void, save: @escaping (ExtractPreset) -> Void) {
+        self.preset = preset
+        self.cancel = cancel
+        self.save = save
+        _draft = State(initialValue: preset)
+    }
 
-    var id: String {
-        switch self {
-        case let .freezeArchive(_, preset):
-            "freeze.archive.\(preset.id)"
-
-        case let .renameArchive(_, preset):
-            "rename.archive.\(preset.id)"
-
-        case let .freezeExtract(preset):
-            "freeze.extract.\(preset.id)"
-
-        case let .renameExtract(preset):
-            "rename.extract.\(preset.id)"
+    var body: some View {
+        PresetEditorFrame(
+            title: #localized(preset.name.isEmpty ? "settings.presets.addUnarchive" : "settings.presets.edit"),
+            canSave: canSave,
+            identifierPrefix: "settings.presets.extract",
+            onSave: { save(draft) },
+            onCancel: cancel,
+        ) {
+            fields
         }
     }
-}
 
-private enum PresetDeleteTarget {
-    case archivePreset(ArchivePresetSide, ArchivePreset)
-    case extract(ExtractPreset)
+    @ContentBuilder private var fields: some View {
+        TextField(#localized("common.name"), text: $draft.name)
+            .accessibilityIdentifier("settings.presets.extract.name")
+
+        Stepper(
+            "\(#localized("options.stripComponents")): \(draft.stripComponents)",
+            value: $draft.stripComponents,
+            in: 0 ... 64,
+        )
+        .accessibilityIdentifier("settings.presets.extract.stripComponents")
+        Toggle(#localized("settings.archives.allowBackslashes"), isOn: $draft.allowBackslashes)
+            .accessibilityIdentifier("settings.presets.extract.allowBackslashes")
+        Toggle(#localized("options.excludeEmptyTARDirectories"), isOn: $draft.excludeEmptyDirectories)
+            .accessibilityIdentifier("settings.presets.extract.excludeEmptyDirectories")
+        Toggle(#localized("options.ignoreTARModes"), isOn: $draft.ignoreModes)
+            .accessibilityIdentifier("settings.presets.extract.ignoreModes")
+        Picker(#localized("settings.symlinks"), selection: $draft.symlinkPolicy) {
+            Text(#localized("settings.reject")).tag(StdKitSymlinkPolicy.reject)
+            Text(#localized("settings.skip")).tag(StdKitSymlinkPolicy.skip)
+            Text(#localized("settings.archiveAsFile")).tag(StdKitSymlinkPolicy.archiveAsFile)
+        }
+        .accessibilityIdentifier("settings.presets.extract.symlinks")
+        Toggle(#localized("settings.packageDescendants"), isOn: $draft.packageDescendants)
+            .accessibilityIdentifier("settings.presets.extract.packageDescendants")
+        Picker(#localized("settings.duplicateNames"), selection: $draft.duplicateNaming) {
+            Text(#localized("settings.appendCounter")).tag(StdKitDuplicateNaming.appendCounter)
+            Text(#localized("settings.replace")).tag(StdKitDuplicateNaming.replace)
+        }
+        .accessibilityIdentifier("settings.presets.extract.duplicateNames")
+        SettingsOctalRow(#localized("settings.fileMode"), mode: fileMode)
+            .accessibilityIdentifier("settings.presets.extract.fileMode")
+        SettingsOctalRow(#localized("settings.directoryMode"), mode: directoryMode)
+            .accessibilityIdentifier("settings.presets.extract.directoryMode")
+    }
+
+    private var canSave: Bool {
+        !draft.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var fileMode: Binding<UInt32> {
+        Binding(get: { UInt32(draft.fileMode) }, set: { draft.fileMode = UInt16(clamping: $0) })
+    }
+
+    private var directoryMode: Binding<UInt32> {
+        Binding(get: { UInt32(draft.directoryMode) }, set: { draft.directoryMode = UInt16(clamping: $0) })
+    }
 }

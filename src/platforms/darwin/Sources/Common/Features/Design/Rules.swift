@@ -1,9 +1,153 @@
-public import Backend
 public import Observation
 package import SwiftUI
+@_exported import Backend
 import Foundation
-import Macros
+@_exported import Macros
 import Shared
+
+extension Workflow {
+    fileprivate var labelKey: String {
+        switch self {
+        case .archive:
+            "operation.archive"
+
+        case .browseArchive:
+            "browser.title"
+
+        case .unarchive:
+            "operation.unarchive"
+
+        case .compress:
+            "operation.compress"
+
+        case .decompress:
+            "operation.decompress"
+        }
+    }
+}
+
+extension Disclosure {
+    fileprivate var labelKey: String {
+        switch self {
+        case .fullWorkflow:
+            "disclosure.standard"
+
+        case .partialWorkflow:
+            "disclosure.partial"
+
+        case .decodeOnly:
+            "design.decodeOnly"
+
+        case .unsupported:
+            "disclosure.unsupported"
+        }
+    }
+}
+
+extension Constraint {
+    fileprivate var labelKey: String {
+        switch self {
+        case .utf8TextEntriesOnly:
+            "constraint.utf8TextEntries"
+        }
+    }
+}
+
+@MemberwiseInit
+package struct SupportedFormatsRows: View {
+    let capabilities: Capabilities?
+
+    package var body: some View {
+        if let capabilities {
+            ForEach(capabilities.formats, id: \.format) { capability in
+                FormatCapabilityRow(capability: capability)
+                    .accessibilityIdentifier("settings.archives.formats.\(capability.format.rawValue)")
+            }
+        } else {
+            LoadingView(#localized("design.loadingSupportedFormats"))
+        }
+    }
+}
+
+private struct FormatCapabilityRow: View {
+    let capability: FormatCapability
+
+    private var formatIdentifier: String {
+        capability.format.rawValue
+    }
+
+    private var formatName: String {
+        formatIdentifier.uppercased()
+    }
+
+    private var disclosure: String {
+        #localized(capability.disclosure.labelKey)
+    }
+
+    private var workflows: [String] {
+        capability.workflows
+            .sorted(using: KeyPathComparator(\.rawValue))
+            .map { #localized($0.labelKey) }
+    }
+
+    private var constraint: String? {
+        capability.createConstraint.map { #localized($0.labelKey) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Dimensions.Layout.compact) {
+            HStack {
+                Text(verbatim: formatName)
+                    .font(.body)
+                Spacer()
+                Text(verbatim: disclosure)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            if !workflows.isEmpty {
+                FlowLayout(badges: workflows)
+            }
+
+            if let constraint {
+                Label(constraint, systemImage: "exclamationmark.triangle")
+                    .captionText()
+            }
+
+            if !capability.notes.isEmpty {
+                Text(#localized("capabilities.notes"))
+                    .font(.caption.weight(.semibold))
+
+                ForEach(Array(capability.notes.enumerated()), id: \.offset) { index, note in
+                    Text(verbatim: "* \(note)")
+                        .captionText()
+                        .accessibilityIdentifier("capabilities.note.\(formatIdentifier).\(index)")
+                }
+            }
+        }
+    }
+}
+
+private struct FlowLayout: View {
+    let badges: [String]
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Dimensions.Layout.small) { badgeViews }
+            VStack(alignment: .leading, spacing: Dimensions.Layout.compact) { badgeViews }
+        }
+    }
+
+    private var badgeViews: some View {
+        ForEach(Array(badges.enumerated()), id: \.offset) { _, badge in
+            Text(verbatim: badge)
+                .font(.caption)
+                .padding(.horizontal, Dimensions.Layout.base)
+                .padding(.vertical, Dimensions.Layout.hairline)
+                .background(.secondary.opacity(0.15), in: Capsule())
+        }
+    }
+}
 
 @Observable
 @MainActor
@@ -15,53 +159,53 @@ public final class ExclusionRuleSheetState {
     public init() {}
 }
 
-@MemberwiseInit(access: "fileprivate")
-private struct RuleEditorDismissAction: Sendable {
-    private let action: @Sendable @MainActor (Bool) -> Void
+private struct RuleDirection {
+    let target: Exclusions.Rule.Target
+    let negation: Bool
+    let effect: String
+    let polarity: String
+}
 
-    @MainActor
-    func callAsFunction(_ confirmed: Bool) {
-        action(confirmed)
+private enum RuleDirections {
+    static let table: [RuleDirection] = [
+        RuleDirection(target: .exclusion, negation: false, effect: "settings.rules.effect.exclude", polarity: "settings.rules.positive"),
+        RuleDirection(target: .exclusion, negation: true, effect: "settings.rules.effect.reinclude", polarity: "settings.rules.invert"),
+        RuleDirection(target: .fileType, negation: false, effect: "settings.rules.effect.add", polarity: "settings.rules.add"),
+        RuleDirection(target: .fileType, negation: true, effect: "settings.rules.effect.remove", polarity: "settings.rules.remove"),
+    ]
+
+    static func of(_ rule: Exclusions.Rule) -> RuleDirection {
+        of(target: rule.target, negation: rule.negation)
+    }
+
+    static func of(target: Exclusions.Rule.Target, negation: Bool) -> RuleDirection {
+        table.first { $0.target == target && $0.negation == negation } ?? table[0]
     }
 }
 
-extension EnvironmentValues {
-    @Entry fileprivate var ruleEditorDismiss: RuleEditorDismissAction?
+private enum RuleKindLabel {
+    static let table: [(kind: Rules.Rule.Kind, patternKey: String)] = [
+        (.glob, "design.globPattern"),
+        (.regex, "design.regexPattern"),
+        (.token, "exclusion.kind.token"),
+    ]
+
+    static func row(_ kind: Rules.Rule.Kind) -> (kind: Rules.Rule.Kind, patternKey: String) {
+        table.first { $0.kind == kind } ?? table[0]
+    }
 }
 
-private struct RuleEditorDismissPresenter: ViewModifier {
-    @Binding var isAddingRule: Bool
-    @Binding var editingIndex: Int?
-    @Binding var draftRule: Exclusions.Rule
-    @Binding var rules: [Exclusions.Rule]
+private struct RuleModeLabel {
+    let mode: Rules.Rule.Mode
+    let labelKey: String
 
-    init(
-        isAddingRule: Binding<Bool>,
-        editingIndex: Binding<Int?>,
-        draftRule: Binding<Exclusions.Rule>,
-        rules: Binding<[Exclusions.Rule]>,
-    ) {
-        _isAddingRule = isAddingRule
-        _editingIndex = editingIndex
-        _draftRule = draftRule
-        _rules = rules
-    }
+    static let table: [Self] = [
+        Self(mode: .regex, labelKey: "exclusion.mode.regex"),
+        Self(mode: .glob, labelKey: "exclusion.mode.glob"),
+    ]
 
-    func body(content: Content) -> some View {
-        content.transformEnvironment(\.ruleEditorDismiss) { dismiss in
-            guard dismiss == nil else { return }
-
-            dismiss = RuleEditorDismissAction { [self] confirmed in
-                isAddingRule = false
-                guard confirmed else {
-                    editingIndex = nil
-                    return
-                }
-
-                rules = Exclusions.applying(draftRule, editingIndex: editingIndex, to: rules)
-                editingIndex = nil
-            }
-        }
+    static func row(_ mode: Rules.Rule.Mode) -> Self {
+        table.first { $0.mode == mode } ?? table[0]
     }
 }
 
@@ -80,17 +224,8 @@ private struct RuleValidation {
             && !rule.pattern.isEmpty
             && severity != .blocking
             && (rule.target == .exclusion || rule.category != nil)
-        patternLabelKey = switch rule.kind {
-        case .glob:
-            "design.globPattern"
-
-        case .regex:
-            "design.regexPattern"
-
-        case .token:
-            "exclusion.kind.token"
-        }
-        effectKey = Self.effectKey(for: rule)
+        patternLabelKey = RuleKindLabel.row(rule.kind).patternKey
+        effectKey = RuleDirections.of(rule).effect
 
         if let failure {
             if rule.kind == .glob,
@@ -117,22 +252,6 @@ private struct RuleValidation {
             AnyShapeStyle(Palette.destructive)
         }
     }
-
-    private static func effectKey(for rule: Exclusions.Rule) -> String {
-        switch (rule.target, rule.negation) {
-        case (.exclusion, false):
-            "settings.rules.effect.exclude"
-
-        case (.exclusion, true):
-            "settings.rules.effect.reinclude"
-
-        case (.fileType, false):
-            "settings.rules.effect.add"
-
-        case (.fileType, true):
-            "settings.rules.effect.remove"
-        }
-    }
 }
 
 @MemberwiseEquatable
@@ -142,8 +261,8 @@ package struct ExclusionRuleEditor: View, Equatable {
     let tokens: [String]
     let atoms: [Rules.Atom]
     let allowsFileType: Bool
-    @Environment(\.ruleEditorDismiss)
-    private var onComplete
+    @EqualityExcluded let onSave: () -> Void
+    @EqualityExcluded let onCancel: () -> Void
 
     package init(
         rule: Binding<Exclusions.Rule>,
@@ -151,22 +270,27 @@ package struct ExclusionRuleEditor: View, Equatable {
         tokens: [String] = [],
         atoms: [Rules.Atom] = [],
         allowsFileType: Bool = true,
+        onSave: @escaping () -> Void,
+        onCancel: @escaping () -> Void,
     ) {
         _rule = rule
         self.title = title
         self.tokens = tokens
         self.atoms = atoms
         self.allowsFileType = allowsFileType
+        self.onSave = onSave
+        self.onCancel = onCancel
     }
 
     package var body: some View {
         let validation = RuleValidation(rule: rule, tokens: tokens, atoms: atoms)
-        return FormSheet(
+        return SheetFrame(
             title: title,
             primaryTitle: #localized("common.save"),
             isPrimaryEnabled: validation.canSave,
-            onPrimary: { onComplete?(true) },
-            onCancel: { onComplete?(false) },
+            sizing: .editor,
+            onPrimary: onSave,
+            onCancel: onCancel,
         ) {
             fields(validation)
         }
@@ -175,7 +299,7 @@ package struct ExclusionRuleEditor: View, Equatable {
     @ContentBuilder private func fields(_ validation: RuleValidation) -> some View {
         TextField(#localized("common.name"), text: $rule.name)
 
-        RuleSyntaxPicker(selection: $rule.kind, regex: .regex, glob: .glob)
+        RuleModePicker(selection: $rule.kind, regex: .regex, glob: .glob)
 
         if allowsFileType, rule.target == .fileType {
             Picker(#localized("settings.rules.category"), selection: $rule.category) {
@@ -203,40 +327,28 @@ package struct ExclusionRuleEditor: View, Equatable {
         }
 
         Text(#localized(validation.effectKey))
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .captionText()
 
-        EnabledToggle(isEnabled: $rule.isEnabled)
+        Toggle(#localized("common.enabled"), isOn: $rule.isEnabled)
     }
 
     private func polarityLabel(for value: Bool) -> String {
-        if rule.target == .fileType {
-            return #localized(value ? "settings.rules.remove" : "settings.rules.add")
-        }
-
-        return #localized(value ? "settings.rules.invert" : "settings.rules.positive")
+        #localized(RuleDirections.of(target: rule.target, negation: value).polarity)
     }
 }
 
-private struct RuleSyntaxPicker<Selection: Hashable>: View {
+private struct RuleModePicker<Selection: Hashable>: View {
     @Binding var selection: Selection
     let regex: Selection
     let glob: Selection
 
     var body: some View {
         Picker(#localized("settings.rules.syntax"), selection: $selection) {
-            Text(#localized("exclusion.mode.regex")).tag(regex)
-            Text(#localized("exclusion.mode.glob")).tag(glob)
+            ForEach(RuleModeLabel.table, id: \.mode) { row in
+                Text(#localized(row.labelKey)).tag(row.mode == .regex ? regex : glob)
+            }
         }
         .pickerStyle(.segmented)
-    }
-}
-
-private struct EnabledToggle: View {
-    @Binding var isEnabled: Bool
-
-    var body: some View {
-        Toggle(#localized("common.enabled"), isOn: $isEnabled)
     }
 }
 
@@ -288,14 +400,17 @@ package struct ExclusionRuleSheetHost<Content: View>: View {
                     tokens: tokens,
                     atoms: atoms,
                     allowsFileType: allowsFileType,
+                    onSave: {
+                        sheet.isAddingRule = false
+                        rules = Exclusions.applying(sheet.draftRule, editingIndex: sheet.editingIndex, to: rules)
+                        sheet.editingIndex = nil
+                    },
+                    onCancel: {
+                        sheet.isAddingRule = false
+                        sheet.editingIndex = nil
+                    },
                 )
                 .equatable()
-                .modifier(RuleEditorDismissPresenter(
-                    isAddingRule: $sheet.isAddingRule,
-                    editingIndex: $sheet.editingIndex,
-                    draftRule: $sheet.draftRule,
-                    rules: $rules,
-                ))
             }
     }
 }
@@ -336,10 +451,11 @@ package struct RuleAtomEditor: View {
         let duplicate = duplicateName(for: name)
         let canSave = !name.isEmpty && name == atom.name && !atom.pattern.isEmpty && duplicate == nil
 
-        return FormSheet(
+        return SheetFrame(
             title: title,
             primaryTitle: #localized("common.save"),
             isPrimaryEnabled: canSave,
+            sizing: .editor,
             onPrimary: { onSave() },
             onCancel: { onCancel() },
         ) {
@@ -354,9 +470,9 @@ package struct RuleAtomEditor: View {
             TextField(#localized("settings.rules.atomFragment"), text: $atom.pattern)
                 .font(.body.monospaced())
 
-            RuleSyntaxPicker(selection: $atom.mode, regex: .regex, glob: .glob)
+            RuleModePicker(selection: $atom.mode, regex: .regex, glob: .glob)
 
-            EnabledToggle(isEnabled: $atom.isEnabled)
+            Toggle(#localized("common.enabled"), isOn: $atom.isEnabled)
         }
     }
 }
@@ -374,6 +490,35 @@ package enum RuleRowHandler {
     case commands(Exclusions.Rule.ID, (ExclusionRuleAction) -> Void)
 }
 
+private struct RuleRowCommands {
+    let edit: (() -> Void)?
+    let delete: (() -> Void)?
+    let onUp: (() -> Void)?
+    let onDown: (() -> Void)?
+
+    init(_ handler: RuleRowHandler) {
+        switch handler {
+        case .inert:
+            edit = nil
+            delete = nil
+            onUp = nil
+            onDown = nil
+
+        case let .edit(action):
+            edit = action
+            delete = nil
+            onUp = nil
+            onDown = nil
+
+        case let .commands(id, send):
+            edit = { send(.edit(id)) }
+            delete = { send(.delete(id)) }
+            onUp = { send(.moveUp(id)) }
+            onDown = { send(.moveDown(id)) }
+        }
+    }
+}
+
 package struct ExclusionRuleRowPresentation: Equatable {
     package let title: String
     package let caption: String
@@ -384,9 +529,7 @@ package struct ExclusionRuleRowPresentation: Equatable {
     }
 
     package init(atom: Rules.Atom) {
-        let modeLabel = atom.mode == .glob
-            ? #localized("exclusion.mode.glob")
-            : #localized("exclusion.mode.regex")
+        let modeLabel = #localized(RuleModeLabel.row(atom.mode).labelKey)
         title = atom.name.isEmpty
             ? (atom.pattern.isEmpty ? modeLabel : atom.pattern)
             : atom.name
@@ -396,20 +539,16 @@ package struct ExclusionRuleRowPresentation: Equatable {
     }
 
     private static func actionTitle(for rule: Exclusions.Rule) -> String {
+        let direction = RuleDirections.of(rule)
         switch rule.target {
         case .fileType:
-            let action = #localized(rule.negation ? "settings.rules.remove" : "settings.rules.add")
             let label = #localized(rule.category?.nameKey ?? "common.none")
-            return "\(action) \(label)"
+            return "\(#localized(direction.polarity)) \(label)"
 
         case .exclusion:
-            switch rule.kind {
-            case .token:
-                return #localized("settings.exclusionToken")
+            guard rule.kind == .token else { return #localized(direction.polarity) }
 
-            case .glob, .regex:
-                return #localized(rule.negation ? "settings.rules.invert" : "settings.rules.positive")
-            }
+            return #localized("settings.exclusionToken")
         }
     }
 }
@@ -442,7 +581,8 @@ package struct ExclusionRuleRow: View {
     }
 
     package var body: some View {
-        ListRow(
+        let commands = RuleRowCommands(handler)
+        return ListRow(
             title: {
                 Text(verbatim: presentation.title)
             },
@@ -454,12 +594,12 @@ package struct ExclusionRuleRow: View {
             },
             trailing: {
                 HStack(spacing: Dimensions.Layout.base) {
-                    if let reorder = reorderActions {
+                    if let onUp = commands.onUp, let onDown = commands.onDown {
                         RowReorderButtons(
                             canMoveUp: canMoveUp,
                             canMoveDown: canMoveDown,
-                            onUp: reorder.up,
-                            onDown: reorder.down,
+                            onUp: onUp,
+                            onDown: onDown,
                             identifierPrefix: identifier ?? "settings.exclusions.reorder",
                         )
                     }
@@ -474,9 +614,9 @@ package struct ExclusionRuleRow: View {
                         .accessibilityIdentifier(identifier.map { "\($0).enabled" })
                     }
 
-                    if showsMenu {
+                    if commands.edit != nil || commands.delete != nil {
                         Menu {
-                            menuContent
+                            menuContent(commands)
                         } label: {
                             Image(systemName: "ellipsis")
                         }
@@ -487,65 +627,25 @@ package struct ExclusionRuleRow: View {
             },
         )
         .contextMenu {
-            menuContent
+            menuContent(commands)
         }
     }
 
-    private var reorderActions: (up: () -> Void, down: () -> Void)? {
-        guard case let .commands(id, send) = handler else { return nil }
-
-        return ({ send(.moveUp(id)) }, { send(.moveDown(id)) })
-    }
-
-    private var editAction: (() -> Void)? {
-        switch handler {
-        case .inert:
-            nil
-
-        case let .edit(action):
-            action
-
-        case let .commands(id, send):
-            { send(.edit(id)) }
-        }
-    }
-
-    private var deleteAction: (() -> Void)? {
-        guard case let .commands(id, send) = handler else { return nil }
-
-        return { send(.delete(id)) }
-    }
-
-    private var showsMenu: Bool {
-        editAction != nil || deleteAction != nil
-    }
-
-    @ContentBuilder private var menuContent: some View {
-        if let editAction {
+    @ContentBuilder private func menuContent(_ commands: RuleRowCommands) -> some View {
+        if let edit = commands.edit {
             Button(#localized("menu.edit")) {
-                editAction()
+                edit()
             }
             .accessibilityIdentifier(identifier.map { "\($0).edit" })
         }
-        if editAction != nil, deleteAction != nil {
+        if commands.edit != nil, commands.delete != nil {
             Divider()
         }
-        if let deleteAction {
+        if let delete = commands.delete {
             Button(#localized("common.delete"), role: .destructive) {
-                deleteAction()
+                delete()
             }
             .accessibilityIdentifier(identifier.map { "\($0).delete" })
-        }
-    }
-}
-
-extension View {
-    @ContentBuilder
-    package func accessibilityIdentifier(_ identifier: String?) -> some View {
-        if let identifier {
-            accessibilityIdentifier(identifier)
-        } else {
-            self
         }
     }
 }
@@ -559,20 +659,18 @@ package struct RowReorderButtons: View {
     let identifierPrefix: String
 
     package var body: some View {
-        Button(action: onUp) {
-            Image(systemName: "chevron.up")
-        }
-        .buttonStyle(.borderless)
-        .disabled(!canMoveUp)
-        .accessibilityLabel(#localized("settings.shortcuts.moveUp"))
-        .accessibilityIdentifier("\(identifierPrefix).moveUp")
+        button(up: true)
+        button(up: false)
+    }
 
-        Button(action: onDown) {
-            Image(systemName: "chevron.down")
+    private func button(up: Bool) -> some View {
+        let suffix = up ? "moveUp" : "moveDown"
+        return Button(action: up ? onUp : onDown) {
+            Image(systemName: up ? "chevron.up" : "chevron.down")
         }
         .buttonStyle(.borderless)
-        .disabled(!canMoveDown)
-        .accessibilityLabel(#localized("settings.shortcuts.moveDown"))
-        .accessibilityIdentifier("\(identifierPrefix).moveDown")
+        .disabled(up ? !canMoveUp : !canMoveDown)
+        .accessibilityLabel(#localized(up ? "settings.shortcuts.moveUp" : "settings.shortcuts.moveDown"))
+        .accessibilityIdentifier("\(identifierPrefix).\(suffix)")
     }
 }

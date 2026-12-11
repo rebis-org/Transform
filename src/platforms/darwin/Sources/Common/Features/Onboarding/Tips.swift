@@ -137,26 +137,42 @@ public enum OnboardingStep: Int, CaseIterable, Sendable {
 
     public var symbolName: String? { content.symbol }
 
-    private struct Content {
+    private static let rows: [Self: Content] = [
+        .dropZone: Content(
+            titleKey: "onboarding.dropFilesStart",
+            messageKey: "onboarding.dropArchivesCompressedFilesFoldersOnto",
+            symbol: "arrow.down.doc",
+        ),
+        .recentArchives: Content(
+            titleKey: "onboarding.recentArchives",
+            messageKey: "onboarding.openedArchivesAppearQuickAccess",
+            symbol: "clock.arrow.circlepath",
+            eligibility: .recents,
+        ),
+        .taskCenter: Content(
+            titleKey: "onboarding.trackProgress",
+            messageKey: "onboarding.runningTasksAppearTaskCenter",
+            symbol: "clock.badge.checkmark",
+            eligibility: .tasks,
+        ),
+        .completed: Content(titleKey: "", messageKey: nil, symbol: nil),
+    ]
+
+    private struct Content: Sendable {
         var titleKey: String
         var messageKey: String?
         var symbol: String?
+        var eligibility: Eligibility = .always
+    }
+
+    private enum Eligibility: Sendable {
+        case always
+        case recents
+        case tasks
     }
 
     private var content: Content {
-        switch self {
-        case .dropZone:
-            Content(titleKey: "onboarding.dropFilesStart", messageKey: "onboarding.dropArchivesCompressedFilesFoldersOnto", symbol: "arrow.down.doc")
-
-        case .recentArchives:
-            Content(titleKey: "onboarding.recentArchives", messageKey: "onboarding.openedArchivesAppearQuickAccess", symbol: "clock.arrow.circlepath")
-
-        case .taskCenter:
-            Content(titleKey: "onboarding.trackProgress", messageKey: "onboarding.runningTasksAppearTaskCenter", symbol: "clock.badge.checkmark")
-
-        case .completed:
-            Content(titleKey: "", messageKey: nil, symbol: nil)
-        }
+        Self.rows[self] ?? Content(titleKey: "", messageKey: nil, symbol: nil)
     }
 
     public var title: Text {
@@ -176,15 +192,15 @@ public enum OnboardingStep: Int, CaseIterable, Sendable {
     }
 
     public var eligibilityParameter: Tips.Parameter<Bool>? {
-        switch self {
-        case .recentArchives:
+        switch content.eligibility {
+        case .always:
+            nil
+
+        case .recents:
             unsafe OnboardingParameter.hasRecentsParameter
 
-        case .taskCenter:
+        case .tasks:
             unsafe OnboardingParameter.hasRunningTasksParameter
-
-        default:
-            nil
         }
     }
 }

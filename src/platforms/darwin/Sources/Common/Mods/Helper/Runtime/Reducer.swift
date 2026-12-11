@@ -66,7 +66,7 @@ package final class Reducer {
     }
 
     func handle(_ request: ModsRequest) -> ModsResponse {
-        guard let call = beginCall(request.id, limits: limits) else {
+        guard let call = beginCall(request.id, limits: snapshot.limits) else {
             return identifierRefusal(request.id)
         }
 
@@ -98,7 +98,7 @@ package final class Reducer {
                 return beginLoad(request)
             }
 
-            guard let call = beginCall(request.id, limits: ready?.limits ?? .defaults) else {
+            guard let call = beginCall(request.id, limits: snapshot.serving?.limits ?? .defaults) else {
                 return [.respond(identifierRefusal(request.id))]
             }
 
@@ -109,9 +109,7 @@ package final class Reducer {
             return effects
 
         case .cancel:
-            guard let tree = ModsCodec.parse(payload), let cancel = ModsCancel(tree) else { return [] }
-
-            cancellation.cancel(cancel.id)
+            cancellation.cancel(frame: payload)
             return []
 
         case .transferBegin:
@@ -134,29 +132,16 @@ package final class Reducer {
         }
     }
 
-    private var limits: ModsLimits {
+    private var snapshot: (limits: ModsLimits, serving: Installed?) {
         switch phase {
         case .empty:
-            .defaults
+            (.defaults, nil)
 
         case let .loading(load):
-            load.limits
+            (load.limits, load.serving)
 
         case let .ready(installed):
-            installed.limits
-        }
-    }
-
-    private var ready: Installed? {
-        switch phase {
-        case .empty:
-            nil
-
-        case let .loading(load):
-            load.serving
-
-        case let .ready(installed):
-            installed
+            (installed.limits, installed)
         }
     }
 
@@ -209,7 +194,7 @@ package final class Reducer {
             return request.answer(.ok)
 
         case ModsControl.ping.rawValue:
-            return request.answer(.ok, value: .object(["pong": .bool(true), "guest": .bool(ready != nil)]))
+            return request.answer(.ok, value: .object(["pong": .bool(true), "guest": .bool(snapshot.serving != nil)]))
 
         case ModsControl.shutdown.rawValue:
             return request.answer(.ok)
@@ -281,7 +266,7 @@ package final class Reducer {
         guard request.version == descriptor.version else {
             return request.answer(.unsupported, diagnostic: "The capability version is not supported.")
         }
-        guard let guest = ready?.guest else {
+        guard let guest = snapshot.serving?.guest else {
             return request.answer(.unsupported, diagnostic: "No guest frontend is loaded.")
         }
 
@@ -319,7 +304,7 @@ package final class Reducer {
             manifest: manifest,
             limits: limits,
             call: call,
-            serving: ready,
+            serving: snapshot.serving,
         )
         currentCall = call
         phase = .loading(loading)
@@ -478,9 +463,7 @@ package final class Reducer {
             switch read {
             case let .frame(kind, bytes):
                 if kind == .cancel {
-                    if let tree = ModsCodec.parse(bytes), let cancel = ModsCancel(tree) {
-                        cancellation.cancel(cancel.id)
-                    }
+                    cancellation.cancel(frame: bytes)
                     if currentCall?.isTripped == true {
                         return .status(.cancelled, "The call was cancelled during a hostcall.")
                     }

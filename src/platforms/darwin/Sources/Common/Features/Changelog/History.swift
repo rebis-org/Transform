@@ -1,73 +1,8 @@
 public import Observation
 public import Shared
-public import SwiftUI
 import Design
 import Foundation
-import Macros
 import Markup
-
-@MemberwiseInit
-public struct ChangelogListView: View {
-    let releases: [ChangelogRelease]
-
-    public var body: some View {
-        Form {
-            ForEach(releases) { release in
-                Section {
-                    ForEach(Array(release.entries.enumerated()), id: \.offset) { _, entry in
-                        ChangelogEntryRow(entry: entry)
-                    }
-                } header: {
-                    Text(changelogHeadingText(release))
-                }
-            }
-        }
-        .groupedForm()
-    }
-}
-
-struct ChangelogEntryRow: View {
-    let entry: ChangelogEntry
-
-    var body: some View {
-        ListRow(
-            iconSpacing: Dimensions.Layout.base,
-            captionSpacing: Dimensions.Layout.hairline,
-            icon: {
-                Image(systemName: entry.icon)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            },
-            title: {
-                Text(verbatim: entry.title)
-                    .font(.body)
-            },
-            caption: {
-                if !entry.subtitle.isEmpty {
-                    Text(verbatim: entry.subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                if let body = entry.body, !body.isEmpty {
-                    Text(verbatim: body)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-            },
-        )
-        .accessibilityElement(children: .combine)
-    }
-}
-
-func changelogHeadingText(_ release: ChangelogRelease) -> String {
-    switch release.heading {
-    case let .released(version):
-        #localized("changelog.version", version)
-
-    case .unreleased:
-        #localized("changelog.unreleased")
-    }
-}
 
 public enum ChangelogError: Error, Equatable, Sendable {
     case missingResource
@@ -84,7 +19,13 @@ public final class ChangelogLoader {
     public init() {}
 
     public func load() {
-        guard state != .loading, !isLoaded else { return }
+        switch state {
+        case .loaded, .loading:
+            return
+
+        case .failed, .idle:
+            break
+        }
 
         state = .loading
         guard let url = Bundle.module.url(forResource: "NEWS", withExtension: "md") else {
@@ -94,19 +35,12 @@ public final class ChangelogLoader {
 
         do {
             let text = try String(contentsOf: url, encoding: .utf8)
-            let parsed = try ChangelogOutline.releases(from: text)
-            state = .loaded(parsed)
+            state = try .loaded(ChangelogOutline.releases(from: text))
         } catch let error as ChangelogError {
             state = .failed(error)
         } catch {
             state = .failed(.parsingFailed)
         }
-    }
-
-    private var isLoaded: Bool {
-        if case .loaded = state { return true }
-
-        return false
     }
 }
 
@@ -123,15 +57,10 @@ enum ChangelogOutline {
     private static func collectReleases(from sections: [Outline.Section], into releases: inout [ChangelogRelease]) {
         for section in sections {
             if section.level == 2, let heading = releaseHeading(section.title) {
-                var entries: [ChangelogEntry] = []
-                for entry in section.entries {
-                    entries.append(ChangelogEntry(from: entry, category: nil))
-                }
+                var entries = section.entries.map { ChangelogEntry(from: $0, category: nil) }
                 for subsection in section.subsections where subsection.level == 3 {
                     let category = Category(rawName: subsection.title)
-                    for entry in subsection.entries {
-                        entries.append(ChangelogEntry(from: entry, category: category))
-                    }
+                    entries += subsection.entries.map { ChangelogEntry(from: $0, category: category) }
                 }
                 releases.append(ChangelogRelease(heading: heading, entries: entries))
             }
@@ -156,58 +85,31 @@ enum ChangelogOutline {
 private struct Category {
     var rawName: String
 
-    var key: String {
-        rawName.lowercased()
+    private struct Row {
+        let key: String
+        let icon: String
+        let messageKey: String
     }
 
+    private static let rows: [Row] = [
+        Row(key: "added", icon: "plus.circle.fill", messageKey: "changelog.category.added"),
+        Row(key: "changed", icon: "arrow.triangle.2.circlepath", messageKey: "changelog.category.changed"),
+        Row(key: "deprecated", icon: "exclamationmark.triangle.fill", messageKey: "changelog.category.deprecated"),
+        Row(key: "fixed", icon: "wrench.fill", messageKey: "changelog.category.fixed"),
+        Row(key: "removed", icon: "trash.fill", messageKey: "changelog.category.removed"),
+        Row(key: "security", icon: "lock.shield.fill", messageKey: "changelog.category.security"),
+    ]
+
     var icon: String {
-        switch key {
-        case "added":
-            "plus.circle.fill"
-
-        case "changed":
-            "arrow.triangle.2.circlepath"
-
-        case "deprecated":
-            "exclamationmark.triangle.fill"
-
-        case "removed":
-            "trash.fill"
-
-        case "fixed":
-            "wrench.fill"
-
-        case "security":
-            "lock.shield.fill"
-
-        default:
-            "tag.fill"
-        }
+        row?.icon ?? "tag.fill"
     }
 
     var subtitle: String {
-        switch key {
-        case "added":
-            #localized("changelog.category.added")
+        row.map { #localized($0.messageKey) } ?? rawName
+    }
 
-        case "changed":
-            #localized("changelog.category.changed")
-
-        case "deprecated":
-            #localized("changelog.category.deprecated")
-
-        case "removed":
-            #localized("changelog.category.removed")
-
-        case "fixed":
-            #localized("changelog.category.fixed")
-
-        case "security":
-            #localized("changelog.category.security")
-
-        default:
-            rawName
-        }
+    private var row: Row? {
+        Self.rows.first { $0.key == rawName.lowercased() }
     }
 }
 

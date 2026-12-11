@@ -1,10 +1,19 @@
 import Backend
 
-enum ProgressFraction {
-    static func value(processed: UInt64, total: UInt64?) -> Double? {
+struct ProgressValue: Equatable, Sendable {
+    var processed: UInt64
+    var total: UInt64?
+
+    var fraction: Double? {
         guard let total, total > 0 else { return nil }
 
         return min(1, Double(processed) / Double(total))
+    }
+
+    var percentageText: String? {
+        guard let fraction else { return nil }
+
+        return "\(Int((fraction * 100).rounded()))%"
     }
 }
 

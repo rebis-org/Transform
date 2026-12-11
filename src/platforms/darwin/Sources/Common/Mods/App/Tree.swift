@@ -1,6 +1,10 @@
 public import ModsABI
 public import ModsSDK
+public import SwiftUI
+import Design
 import Macros
+import Shared
+import Substrate
 
 public enum ModsViewIR {
     public static let maxDepth = 8
@@ -58,5 +62,140 @@ public enum ModsViewIR {
                 return Node(kind: kind, text: text, symbol: symbol, action: action, isOn: isOn, children: [])
             }
         }
+    }
+}
+
+@MemberwiseInit
+public struct ModsNodeView: View {
+    public let node: ModsViewIR.Node
+    public let onAction: (String, Bool) -> Void
+
+    private var children: some View {
+        ForEach(Array(node.children.enumerated()), id: \.offset) { _, child in
+            Self(node: child, onAction: onAction)
+        }
+    }
+
+    public var body: some View {
+        switch node.kind {
+        case .text:
+            Text(verbatim: node.text ?? "")
+
+        case .icon:
+            Image(systemName: node.symbol ?? "questionmark.diamond")
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(Text(verbatim: node.text ?? ""))
+
+        case .spacer:
+            Spacer().frame(height: Dimensions.Layout.base)
+
+        case .row:
+            HStack(spacing: Dimensions.Layout.base) {
+                children
+            }
+
+        case .section:
+            VStack(alignment: .leading, spacing: Dimensions.Layout.base) {
+                if let title = node.text {
+                    Text(verbatim: title)
+                        .font(.headline)
+                }
+                children
+            }
+
+        case .button:
+            Button(node.text ?? "") {
+                if let action = node.action {
+                    onAction(action, false)
+                }
+            }
+            .buttonStyle(.bordered)
+
+        case .toggle:
+            Toggle(node.text ?? "", isOn: Binding(
+                get: { node.isOn },
+                set: { newValue in
+                    if let action = node.action {
+                        onAction(action, newValue)
+                    }
+                },
+            ))
+            .toggleStyle(.switch)
+        }
+    }
+}
+
+@MemberwiseInit
+public struct ModsBrowserPane: View {
+    private let registry: ModsRegistry
+    @State private var panes: [ModsPane] = []
+
+    public var body: some View {
+        Group {
+            if !panes.isEmpty {
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Dimensions.Layout.spacious) {
+                        ForEach(panes) { pane in
+                            ModsPaneRow(registry: registry, pane: pane)
+                        }
+                    }
+                    .padding(Dimensions.Layout.spacious)
+                }
+                .frame(width: 280)
+            }
+        }
+        .task(id: registry.revision) {
+            panes = await registry.panes()
+        }
+    }
+}
+
+struct ModsPaneRow: View {
+    private let registry: ModsRegistry
+    let pane: ModsPane
+    @State private var tree: ModsViewIR.Node?
+    @State private var message: String?
+
+    init(registry: ModsRegistry, pane: ModsPane) {
+        self.registry = registry
+        self.pane = pane
+        tree = pane.tree
+        message = pane.message
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Dimensions.Layout.base) {
+            Text(verbatim: pane.name)
+                .font(.headline)
+            if let tree {
+                ModsNodeView(node: tree) { action, isOn in
+                    FireAndForget.run(priority: .userInitiated) {
+                        await activate(action, isOn)
+                    }
+                }
+            }
+            if let message {
+                Text(verbatim: message)
+                    .rowNote()
+                    .foregroundStyle(Palette.destructive)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: pane) { _, current in
+            tree = current.tree
+            message = current.message
+        }
+    }
+
+    private func activate(_ action: String, _ isOn: Bool) async {
+        guard let updated = await registry.uiEvent(pane.id, action: action, isOn: isOn) else {
+            tree = nil
+            message = "The mod did not answer with a valid tree."
+            return
+        }
+
+        tree = updated
+        message = nil
     }
 }

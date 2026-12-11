@@ -17,9 +17,9 @@ package struct DiagnosticsSettingsPane: View {
         SettingsPaneView {
             Form {
                 Section {
-                    SettingsToggleRow(titleKey: "settings.diagnostics.collectCrashReports", isOn: collectionBinding(\.collectCrashReports), forcedKey: DiagnosticsPreferences.Key.collectCrashReportsName, domain: .shared, identifier: "settings.diagnostics.reporting.crashReports")
+                    SettingsToggleRow(DiagnosticsSections.reportingCrashReports, isOn: collectionBinding(\.collectCrashReports), forcedKey: DiagnosticsPreferences.Key.collectCrashReportsName, domain: .shared)
 
-                    SettingsToggleRow(titleKey: "settings.diagnostics.includeLogs", isOn: $model.settings.diagnostics.includeLogsInExport, forcedKey: DiagnosticsPreferences.Key.includeLogsInExportName, domain: .shared, identifier: "settings.diagnostics.reporting.includeLogs")
+                    SettingsToggleRow(DiagnosticsSections.reportingIncludeLogs, isOn: $model.settings.diagnostics.includeLogsInExport, forcedKey: DiagnosticsPreferences.Key.includeLogsInExportName, domain: .shared)
 
                     ActionRow(note: #localized("settings.crashReportingOptionalStaysDeviceUntil")) {
                         HStack(spacing: Dimensions.Layout.base) {
@@ -40,7 +40,7 @@ package struct DiagnosticsSettingsPane: View {
                 }
 
                 Section {
-                    Picker(#localized("settings.minimumLogLevel"), selection: $model.settings.log.minimumLevel) {
+                    Picker(#localized(DiagnosticsSections.loggingMinimumLevel.key), selection: $model.settings.log.minimumLevel) {
                         Text(#localized("settings.trace")).tag(Level.trace)
                         Text(#localized("settings.debug")).tag(Level.debug)
                         Text(#localized("common.info")).tag(Level.info)
@@ -50,17 +50,17 @@ package struct DiagnosticsSettingsPane: View {
                         Text(#localized("settings.fault")).tag(Level.fault)
                     }
                     .disabledIfForced(LogPreferences.Key.minimumLevelName)
-                    .accessibilityIdentifier("settings.diagnostics.logging.minimumLevel")
+                    .settingsRow(DiagnosticsSections.loggingMinimumLevel)
 
                     if model.settings.showsAllSettings {
-                        StepperValueRow(#localized("settings.logExportWindow"), value: $model.settings.diagnostics.logExportWindowHours, in: DiagnosticsPreferences.logExportWindowHoursRange, step: StepperStep.duration(in: DiagnosticsPreferences.logExportWindowHoursRange)) { hours in
+                        StepperValueRow(#localized(DiagnosticsSections.loggingExportWindow.key), value: $model.settings.diagnostics.logExportWindowHours, in: DiagnosticsPreferences.logExportWindowHoursRange, step: StepperStep.duration(in: DiagnosticsPreferences.logExportWindowHoursRange)) { hours in
                             Text(verbatim: Formatting.quantity(hours, #localized("settings.unit.hours")))
                         }
                         .disabledIfForced(DiagnosticsPreferences.Key.logExportWindowHoursName)
-                        .accessibilityIdentifier("settings.diagnostics.logging.range")
+                        .settingsRow(DiagnosticsSections.loggingExportWindow)
 
-                        SettingsByteCountRow(#localized("settings.maximumLogExportSize"), bytes: $model.settings.diagnostics.logExportMaxSizeBytes, isForced: model.settings.isForced(DiagnosticsPreferences.Key.logExportMaxSizeBytesName))
-                            .accessibilityIdentifier("settings.diagnostics.logging.sizeLimit")
+                        SettingsByteCountRow(#localized(DiagnosticsSections.loggingMaximumSize.key), bytes: $model.settings.diagnostics.logExportMaxSizeBytes, isForced: model.settings.isForced(DiagnosticsPreferences.Key.logExportMaxSizeBytesName))
+                            .settingsRow(DiagnosticsSections.loggingMaximumSize)
                     }
                 } header: {
                     SettingsSectionHeader(DiagnosticsSections.logging)
@@ -93,11 +93,11 @@ package struct DiagnosticsSettingsPane: View {
 
                 if model.settings.showsAllSettings {
                     Section {
-                        LabeledContent(#localized("settings.debug.abiHandshake"), value: abiHandshakeText)
-                            .accessibilityIdentifier("settings.diagnostics.debug.abiHandshake")
+                        LabeledContent(#localized(DiagnosticsSections.debugHandshake.key), value: abiHandshakeText)
+                            .settingsRow(DiagnosticsSections.debugHandshake)
 
-                        LabeledContent(#localized("settings.debug.catalogProfiles"), value: catalogProfilesText)
-                            .accessibilityIdentifier("settings.diagnostics.debug.catalogProfiles")
+                        LabeledContent(#localized(DiagnosticsSections.debugCatalogProfiles.key), value: catalogProfilesText)
+                            .settingsRow(DiagnosticsSections.debugCatalogProfiles)
 
                         if let profiles = model.capabilities?.catalogProfiles, !profiles.isEmpty {
                             Grid(
@@ -231,15 +231,20 @@ package struct DiagnosticsSettingsPane: View {
 }
 
 enum DiagnosticsSections {
+    static let reportingCrashReports = SettingsRow(
+        "settings.diagnostics.collectCrashReports",
+        id: "settings.diagnostics.reporting.crashReports",
+    )
+    static let reportingIncludeLogs = SettingsRow(
+        "settings.diagnostics.includeLogs",
+        id: "settings.diagnostics.reporting.includeLogs",
+    )
+
     static let reporting = SettingsSection(
         pane: .diagnostics,
         key: "settings.diagnostics.title",
-        optionKeys: [
-            "settings.diagnostics.collectCrashReports",
-            "settings.diagnostics.includeLogs",
-            "settings.sendSupport",
-            "settings.exportDiagnosticBundle",
-        ],
+        rows: [reportingCrashReports, reportingIncludeLogs],
+        terms: ["settings.sendSupport", "settings.exportDiagnosticBundle"],
         keywords: ["report", "crash", "metrickit", "export", "bundle"],
         keyNames: [
             DiagnosticsPreferences.Key.collectCrashReportsName,
@@ -248,15 +253,25 @@ enum DiagnosticsSections {
         domain: .shared,
     )
 
+    static let loggingMinimumLevel = SettingsRow(
+        "settings.minimumLogLevel",
+        id: "settings.diagnostics.logging.minimumLevel",
+    )
+    static let loggingExportWindow = SettingsRow(
+        "settings.logExportWindow",
+        id: "settings.diagnostics.logging.range",
+        scope: .standard,
+    )
+    static let loggingMaximumSize = SettingsRow(
+        "settings.maximumLogExportSize",
+        id: "settings.diagnostics.logging.sizeLimit",
+        scope: .standard,
+    )
+
     static let logging = SettingsSection(
         pane: .diagnostics,
         key: "settings.logging",
-
-        optionKeys: ["settings.minimumLogLevel"],
-        standardOptionKeys: [
-            "settings.logExportWindow",
-            "settings.maximumLogExportSize",
-        ],
+        rows: [loggingMinimumLevel, loggingExportWindow, loggingMaximumSize],
         keywords: ["level", "export", "window", "size"],
         keyNames: [
             LogPreferences.Key.minimumLevelName,
@@ -269,7 +284,7 @@ enum DiagnosticsSections {
     static let accessPermissions = SettingsSection(
         pane: .diagnostics,
         key: "settings.accessPermissions",
-        optionKeys: [
+        terms: [
             "settings.accessPermissions.empty",
             "settings.accessPermissions.filesSummary",
             "settings.accessPermissions.footer",
@@ -279,17 +294,22 @@ enum DiagnosticsSections {
         domain: .shared,
     )
 
+    static let debugHandshake = SettingsRow(
+        "settings.debug.abiHandshake",
+        id: "settings.diagnostics.debug.abiHandshake",
+        scope: .standard,
+    )
+    static let debugCatalogProfiles = SettingsRow(
+        "settings.debug.catalogProfiles",
+        id: "settings.diagnostics.debug.catalogProfiles",
+        scope: .standard,
+    )
+
     static let debug = SettingsSection(
         pane: .diagnostics,
         key: "settings.debug",
-        optionKeys: [
-            "settings.debug.abiHandshake",
-            "settings.debug.catalogProfiles",
-            "capabilities.verbs",
-            "capabilities.mask",
-            "capabilities.sizing",
-            "capabilities.commit",
-        ],
+        rows: [debugHandshake, debugCatalogProfiles],
+        terms: ["capabilities.verbs", "capabilities.mask", "capabilities.sizing", "capabilities.commit"],
         keywords: ["abi", "handshake", "catalog", "profiles", "engine"],
         scope: .standard,
         domain: .shared,
@@ -302,3 +322,160 @@ enum DiagnosticsSections {
         debug,
     ]
 }
+
+#if canImport(AppKit)
+    import AppKit
+#elseif canImport(UIKit)
+    import UIKit
+    #if canImport(MessageUI)
+        import MessageUI
+    #endif
+#endif
+
+enum SupportReportPresentation {
+    @MainActor
+    static func send(_ report: SupportReport, onHandoff: () -> Void) {
+        #if canImport(AppKit)
+            sendAppKit(report, onHandoff: onHandoff)
+        #elseif canImport(UIKit)
+            sendUIKit(report, onHandoff: onHandoff)
+        #endif
+    }
+
+    #if canImport(AppKit)
+        @MainActor
+        private static func sendAppKit(_ report: SupportReport, onHandoff: () -> Void) {
+            let items = [report.url]
+
+            if let service = NSSharingService(named: .composeEmail), service.canPerform(withItems: items) {
+                service.recipients = report.recipients
+                service.subject = report.subject
+                service.perform(withItems: items)
+
+                onHandoff()
+                return
+            }
+            guard let view = NSApp.keyWindow?.contentView ?? NSApp.mainWindow?.contentView else {
+                NSWorkspace.shared.activateFileViewerSelecting([report.url])
+                onHandoff()
+                return
+            }
+
+            NSSharingServicePicker(items: items).show(
+                relativeTo: view.bounds,
+                of: view,
+                preferredEdge: .minY,
+            )
+            onHandoff()
+        }
+    #elseif canImport(UIKit)
+        @MainActor
+        private static func sendUIKit(_ report: SupportReport, onHandoff: () -> Void) {
+            guard let root = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .flatMap(\.windows)
+                .first(where: \.isKeyWindow)?
+                .rootViewController
+            else {
+                onHandoff()
+                return
+            }
+
+            #if canImport(MessageUI)
+                if MFMailComposeViewController.canSendMail() {
+                    let composer = MFMailComposeViewController()
+                    composer.setToRecipients(report.recipients)
+                    composer.setSubject(report.subject)
+                    composer.setMessageBody(report.body, isHTML: false)
+                    if let data = try? Data(contentsOf: report.url) {
+                        composer.addAttachmentData(data, mimeType: "text/html", fileName: report.url.lastPathComponent)
+                    }
+                    composer.mailComposeDelegate = MailComposeDelegate.shared
+                    root.present(composer, animated: true)
+                    onHandoff()
+                    return
+                }
+            #endif
+
+            root.present(UIActivityViewController(activityItems: [report.url], applicationActivities: nil), animated: true)
+            onHandoff()
+        }
+    #endif
+}
+
+@MemberwiseEquatable
+struct DiagnosticPasswordSheet: View, Equatable {
+    @Binding var password: String
+    @EqualityExcluded let onExport: (String) -> Void
+    @EqualityExcluded let onCancel: () -> Void
+    @State private var sheetHeight: CGFloat = 220
+
+    private var trimmedPassword: String {
+        password.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var canExport: Bool {
+        trimmedPassword.isEmpty || trimmedPassword.count >= DiagnosticBundle.minimumPasswordLength
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(#localized("settings.diagnosticBundlePassword"))
+                .font(.headline)
+                .padding()
+
+            Text(#localized("settings.leavePasswordBlankCreateUnencryptedBundle"))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal)
+
+            Form {
+                SecureField(#localized("common.password"), text: $password)
+                    .accessibilityIdentifier("settings.diagnostics.export.password")
+
+                if !trimmedPassword.isEmpty, !canExport {
+                    Text(#localized("settings.diagnosticPasswordMinimum", DiagnosticBundle.minimumPasswordLength))
+                        .font(.caption)
+                        .foregroundStyle(Palette.destructive)
+                }
+            }
+            .groupedForm()
+            .padding()
+
+            HStack(spacing: Dimensions.Layout.spacious) {
+                Spacer()
+
+                Button(#localized("common.cancel"), role: .cancel) {
+                    onCancel()
+                }
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("settings.diagnostics.export.cancel")
+
+                Button(#localized("settings.export")) {
+                    onExport(trimmedPassword)
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canExport)
+                .accessibilityIdentifier("settings.diagnostics.export.confirm")
+            }
+            .padding()
+        }
+        .adaptiveSheetWidth(minWidth: Dimensions.EditorSheet.minWidth)
+        .adaptiveSheetHeight($sheetHeight, minHeight: Dimensions.EditorSheet.minHeight)
+    }
+}
+
+#if canImport(UIKit) && canImport(MessageUI)
+    @MainActor
+    private final class MailComposeDelegate: NSObject, MFMailComposeViewControllerDelegate {
+        static let shared = MailComposeDelegate()
+
+        func mailComposeController(
+            _ controller: MFMailComposeViewController,
+            didFinishWith _: MFMailComposeResult,
+            error _: any Error?,
+        ) {
+            controller.dismiss(animated: true)
+        }
+    }
+#endif

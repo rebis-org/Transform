@@ -226,10 +226,9 @@ package struct CompressionOptionsEditor: View {
     @ContentBuilder private var zstdLeading: some View {
         seekableFramesToggle
         if options.zstd.seekableFrameSize != nil {
-            OptionalStepperField(
+            StepperField(
                 title: #localized("options.zstdSeekableFrameSize"),
-                value: $options.field(\.zstd.seekableFrameSize),
-                fallback: 1_048_576,
+                value: $options.field(\.zstd.seekableFrameSize).defaulted(1_048_576),
                 range: 1_024 ... 67_108_864,
                 step: 65_536,
             )
@@ -383,10 +382,9 @@ package struct CompressionOptionsEditor: View {
             ).accessibilityIdentifier(accessibilityID(row.identifier))
 
         case let .optionalStepper(fallback, range, step, keyPath):
-            OptionalStepperField(
+            StepperField(
                 title: #localized(row.titleKey),
-                value: $options.field(keyPath),
-                fallback: fallback,
+                value: $options.field(keyPath).defaulted(fallback),
                 range: range,
                 step: step,
             ).accessibilityIdentifier(accessibilityID(row.identifier))
@@ -444,8 +442,8 @@ extension CompressionOptionsEditor {
     }
 }
 
-private enum Tables {
-    fileprivate static let deflate: CompressionOptionsEditor.SectionSpec =
+extension CompressionOptionsEditor {
+    fileprivate static let deflate: SectionSpec =
         .init(
             labelKey: "options.deflateParameters",
             identifier: "codec.deflate",
@@ -565,7 +563,7 @@ private enum Tables {
                 .menu(
                     "options.bcjKind",
                     "codec.bcj.kind",
-                    BCJKind.allCases.map { .key($0.rawValue, $0.titleKey) },
+                    MethodName.bcjMethods.map { .key($0.bcjKindValue ?? 0, $0.titleKey) },
                     { $0.bcj.kind },
                     { $0.bcj.kind = $1 },
                 ),
@@ -629,17 +627,6 @@ private enum Tables {
 }
 
 extension CompressionOptionsEditor {
-    fileprivate static let deflate: SectionSpec = Tables.deflate
-    fileprivate static let lzma: SectionSpec = Tables.lzma
-    fileprivate static let gzip: SectionSpec = Tables.gzip
-    fileprivate static let zstd: SectionSpec = Tables.zstd
-    fileprivate static let lz4: SectionSpec = Tables.lz4
-    fileprivate static let xz: SectionSpec = Tables.xz
-    fileprivate static let bcj: SectionSpec = Tables.bcj
-    fileprivate static let delta: SectionSpec = Tables.delta
-    fileprivate static let sevenZip: SectionSpec = Tables.sevenZip
-    fileprivate static let rar: SectionSpec = Tables.rar
-
     nonisolated fileprivate struct Choice: Identifiable, Sendable {
         let value: UInt64
         let titleKey: String?

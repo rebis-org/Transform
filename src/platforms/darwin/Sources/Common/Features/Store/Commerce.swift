@@ -1,11 +1,16 @@
 public import Foundation
 public import Observation
 public import StoreKit
-public import SwiftUI
 import Backend
 import CoreGraphics
 import Design
 import Substrate
+
+#if canImport(AppKit)
+    import AppKit
+#elseif canImport(UIKit)
+    import UIKit
+#endif
 
 public enum EntitlementTier: Equatable, Sendable {
     case free
@@ -118,10 +123,6 @@ public struct StoreKitEntitlementSource: EntitlementSource {
 }
 
 #if canImport(AppKit)
-    import AppKit
-#endif
-
-#if canImport(AppKit)
     enum PurchaseSheetOcclusionProbe {
         static func occludingApps(hostWindowNumber: Int) -> [String] {
             guard let windows = CGWindowListCopyWindowInfo(
@@ -198,28 +199,6 @@ public struct StoreKitEntitlementSource: EntitlementSource {
     }
 #endif
 
-#if canImport(AppKit)
-    import AppKit
-#endif
-
-@MainActor
-public protocol StoreModelProtocol {
-    var products: [Product] { get }
-    var tier: EntitlementTier { get }
-    var isPurchasing: Bool { get }
-    var isRestoring: Bool { get }
-    var isLoadingProducts: Bool { get }
-    var purchaseError: String? { get }
-    var pendingProductID: String? { get }
-    var occludingApps: [String] { get }
-
-    func loadProducts() async
-    func beginPurchase(_ product: Product)
-    func endPurchase(_ product: Product, result: Result<Product.PurchaseResult, any Error>) async
-    func restore() async
-    func refreshEntitlements() async
-}
-
 @MainActor
 public enum StoreModel {
     public static let productIdentifiers = [
@@ -229,18 +208,30 @@ public enum StoreModel {
         "dev.rebis.transform.paid.tier.1",
     ]
 
-    public static let shared: any StoreModelProtocol = make()
+    public static let shared: Modern = make()
 
     public static func make(
         entitlementSource: any EntitlementSource = StoreKitEntitlementSource(),
         syncing: any StoreSyncing = StoreKitSync(),
         restoreTimeout: Duration = .seconds(30),
-    ) -> any StoreModelProtocol {
+    ) -> Modern {
         Modern(
             entitlementSource: entitlementSource,
             syncing: syncing,
             restoreTimeout: restoreTimeout,
         )
+    }
+}
+
+private enum StoreEnvironment: String, Sendable {
+    case xcode = "xcode"
+    case sandbox = "sandbox"
+    case production = "production"
+
+    static var current: Self {
+        guard let receipt = Foundation.Bundle.main.appStoreReceiptURL else { return .xcode }
+
+        return receipt.lastPathComponent == "sandboxReceipt" ? .sandbox : .production
     }
 }
 
@@ -256,7 +247,7 @@ private enum PurchaseOutcome: String, Sendable {
 extension StoreModel {
     @Observable
     @MainActor
-    public final class Modern: StoreModelProtocol {
+    public final class Modern {
         public private(set) var products: [Product] = []
         public private(set) var tier: EntitlementTier
         public private(set) var isPurchasing = false
@@ -288,23 +279,43 @@ extension StoreModel {
         }
 
         public func loadProducts() async {
-            guard products.isEmpty, !isLoadingProducts else { return }
+            guard products.count < StoreModel.productIdentifiers.count, !isLoadingProducts else { return }
 
             isLoadingProducts = true
             purchaseError = nil
             defer { isLoadingProducts = false }
+
+            let environment = StoreEnvironment.current
             do {
                 let loaded = try await Product.products(for: StoreModel.productIdentifiers)
                 products = loaded
+
+                let present = Set(loaded.map(\.id))
+                let missing = StoreModel.productIdentifiers.filter { !present.contains($0) }
                 if loaded.isEmpty {
                     purchaseError = #localized("paywall.unavailable")
+                }
+                if !missing.isEmpty {
+                    Logs.emit(
+                        "store.products.missing",
+                        category: .app,
+                        level: loaded.isEmpty ? .error : .warning,
+                        message: failure("load the product catalog"),
+                        fields: [
+                            "environment": .text(environment.rawValue),
+                            "missing": .text(missing.joined(separator: ",")),
+                            "loaded": .integer(Int64(loaded.count)),
+                            "requested": .integer(Int64(StoreModel.productIdentifiers.count)),
+                        ],
+                    )
                 }
             } catch {
                 Logs.emit(
                     "store.products.failed",
                     category: .app,
                     level: .error,
-                    message: failure("load products"),
+                    message: failure("load the product catalog"),
+                    fields: ["environment": .text(environment.rawValue)],
                     error: error,
                 )
                 purchaseError = error.localizedDescription
@@ -451,7 +462,7 @@ extension StoreModel {
                     if occluders != occludingApps {
                         occludingApps = occluders
                     }
-                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    try? await Task.sleep(for: .milliseconds(500))
                 }
                 occludingApps = []
             }
@@ -507,98 +518,5 @@ private func syncWithDeadline(
             try? await Task.sleep(for: timeout)
             finish(.failure(StoreUnavailable()))
         }
-    }
-}
-
-@MainActor
-func storeTask(_ work: @escaping @MainActor @Sendable () async -> Void) {
-    FireAndForget.onMain(work)
-}
-
-#if canImport(AppKit)
-    import AppKit
-#elseif canImport(UIKit)
-    import UIKit
-#endif
-
-public struct PaidSettingsPane: View {
-    @State private var store = StoreModel.shared
-    @State private var showPaywall = false
-    @State private var manageError: String?
-
-    public init() {}
-
-    public var body: some View {
-        Form {
-            Section {
-                LabeledContent(
-                    #localized("sheet.status"),
-                ) {
-                    Text(
-                        store.tier.isPaid
-                            ? #localized("paid.status.paid")
-                            : #localized("paid.status.free"),
-                    )
-                    .foregroundStyle(store.tier.isPaid ? Palette.success : .secondary)
-                }
-            }
-
-            Section {
-                Button(
-                    store.tier.isPaid
-                        ? #localized("paid.donate")
-                        : #localized("paid.upgrade"),
-                ) {
-                    showPaywall = true
-                }
-
-                Button(#localized("paid.restore")) {
-                    storeTask { await store.restore() }
-                }
-                .disabled(store.isRestoring)
-
-                Button(#localized("paid.manage")) {
-                    storeTask { await manageSubscriptions() }
-                }
-                .disabled(!store.tier.isPaid)
-            } footer: {
-                if let message = manageError ?? store.purchaseError {
-                    Text(message)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-        .groupedForm()
-        .task { await store.loadProducts() }
-        .sheet(isPresented: $showPaywall) {
-            PaywallSheet { showPaywall = false }
-        }
-    }
-
-    private func manageSubscriptions() async {
-        #if canImport(UIKit)
-            guard let scene = UIApplication.shared.connectedScenes
-                .compactMap({ $0 as? UIWindowScene })
-                .first(where: { $0.activationState == .foregroundActive })
-            else {
-                manageError = #localized("paid.manage.unavailable")
-                return
-            }
-
-            do {
-                try await AppStore.showManageSubscriptions(in: scene)
-            } catch {
-                manageError = error.localizedDescription
-            }
-        #else
-            let opened = await MainActor.run {
-                NSWorkspace.shared.open(
-                    URL(string: "https://apps.apple.com/account/subscriptions")!,
-                )
-            }
-            manageError = opened
-                ? nil
-                : #localized("paid.manage.unavailable")
-        #endif
     }
 }

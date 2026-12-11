@@ -40,10 +40,9 @@ public final class BrowserModel {
     @ObservationIgnored private var listingBuildRevision = -1
     @ObservationIgnored private var treeBuildGeneration = 0
     @ObservationIgnored var assistantFilterGeneration = 0
-    @ObservationIgnored var nameTable: NameTable?
-    @ObservationIgnored private var totalSizeCache: TotalSize?
-    @ObservationIgnored private var nodeIndexCache: TreeProjection?
-    @ObservationIgnored private var nodeIndexRevision = -1
+    @ObservationIgnored var nameTable: Revisioned<[String]>?
+    @ObservationIgnored private var totalSizeCache: Revisioned<UInt64?>?
+    @ObservationIgnored private var nodeIndex: Revisioned<TreeProjection>?
     @ObservationIgnored private var expansionDefaultsCache: ExpansionDefaults?
 
     var stagedPreview: (id: ArchiveEntryID, url: URL)?
@@ -76,10 +75,6 @@ public final class BrowserModel {
         self.assistant = assistant
         self.entryIndex = entryIndex
         self.installer = installer
-        state.viewMode = settings.browserExtension.defaultViewMode
-        state.showsHiddenFiles = settings.browserExtension.showsHiddenFiles
-        state.sortKey = settings.browserExtension.defaultSortKey
-        state.sortAscending = settings.browserExtension.defaultSortAscending
         state.windowPreferences = settings.browserExtension.value
         if settings.browserExtension.showsPreviewPane {
             state.previewSurfaces.insert(.pane)
@@ -145,11 +140,10 @@ public final class BrowserModel {
     }
 
     func node(for id: ArchiveEntryID) -> Node? {
-        if nodeIndexRevision != treeRevision {
-            nodeIndexCache = TreeProjection(nodes: state.treeNodes)
-            nodeIndexRevision = treeRevision
+        if nodeIndex?.revision != treeRevision {
+            nodeIndex = Revisioned(revision: treeRevision, value: TreeProjection(nodes: state.treeNodes))
         }
-        return nodeIndexCache?.node(for: id)
+        return nodeIndex?.value.node(for: id)
     }
 
     public func defaultExpandedPaths(depth: Int) -> Set<String> {
@@ -164,12 +158,15 @@ public final class BrowserModel {
     }
 
     public var totalUncompressedSize: UInt64? {
-        if let totalSizeCache, totalSizeCache.revision == listingRevision {
-            return totalSizeCache.value
+        if let cache = totalSizeCache, cache.revision == listingRevision {
+            return cache.value
         }
-        let total = TotalSize.make(from: state.allEntries, revision: listingRevision)
-        totalSizeCache = total
-        return total.value
+        var total: UInt64? = 0
+        for entry in state.allEntries where !entry.isDirectoryEntry {
+            total = total.addingClamped(entry.size)
+        }
+        totalSizeCache = Revisioned(revision: listingRevision, value: total)
+        return total
     }
 
     public var canEditEntries: Bool {
@@ -182,19 +179,10 @@ public final class BrowserModel {
         BrowserTransition.show(&state, url: url, format: format, password: attempt)
         membership = ArchiveLoader.membership(for: url)
 
-        listingRevision += 1
-        listingIndexRevision = 0
-        listingCache = nil
-        listingBuildRevision = -1
-        treeRevision += 1
-        treePresentationRevision += 1
+        invalidateProjections()
         treeBuildGeneration += 1
         assistantFilterGeneration += 1
-        nameTable = nil
-        totalSizeCache = nil
-        nodeIndexCache = nil
         ranks = RankTable(revision: ranks.revision + 1)
-        modsProjection = ModProjection(revision: modsProjection.revision + 1)
         hasActiveMods = false
 
         Logs.emit(
@@ -325,7 +313,6 @@ public final class BrowserModel {
 
     public func setViewMode(_ mode: BrowserViewMode) {
         state.viewMode = mode
-        state.windowPreferences.defaultViewMode = mode
         BrowserTransition.clearSelection(&state)
         discardPreview()
         syncCurrentViewToDefaults()
@@ -339,7 +326,6 @@ public final class BrowserModel {
 
     public func setShowsHiddenFiles(_ shows: Bool) {
         state.showsHiddenFiles = shows
-        state.windowPreferences.showsHiddenFiles = shows
         BrowserTransition.clearSelection(&state)
         discardPreview()
         treePresentationRevision += 1
@@ -388,8 +374,6 @@ public final class BrowserModel {
     public func updateSort(key: Sort.Key, ascending: Bool) {
         state.sortKey = key
         state.sortAscending = ascending
-        state.windowPreferences.defaultSortKey = key
-        state.windowPreferences.defaultSortAscending = ascending
         rebuildTree()
         syncCurrentViewToDefaults()
         Logs.emit(
@@ -404,9 +388,6 @@ public final class BrowserModel {
         let previous = preferences
         var updated = previous
         update(&updated)
-        updated.defaultSortKey = state.sortKey
-        updated.defaultSortAscending = state.sortAscending
-        updated.defaultViewMode = state.viewMode
         state.windowPreferences = updated
 
         if updated.groupsDirectoriesFirst != previous.groupsDirectoriesFirst {
@@ -453,11 +434,11 @@ public final class BrowserModel {
         defaults.allowsMultipleSelection = window.allowsMultipleSelection
         defaults.searchMatcher = window.searchMatcher
         defaults.entrySearchScope = window.entrySearchScope
-        defaults.defaultViewMode = state.viewMode
-        defaults.defaultSortKey = state.sortKey
-        defaults.defaultSortAscending = state.sortAscending
-        defaults.showsHiddenFiles = state.showsHiddenFiles
-        defaults.showsPreviewPane = state.showsPreviewPane
+        defaults.defaultViewMode = window.defaultViewMode
+        defaults.defaultSortKey = window.defaultSortKey
+        defaults.defaultSortAscending = window.defaultSortAscending
+        defaults.showsHiddenFiles = window.showsHiddenFiles
+        defaults.showsPreviewPane = window.showsPreviewPane
     }
 
     public func close() {
@@ -471,16 +452,7 @@ public final class BrowserModel {
 
     func receiveEntries(_ entries: consuming [StdKitListedEntry]) {
         BrowserTransition.receiveEntries(entries, &state)
-        listingRevision += 1
-        listingIndexRevision = 0
-        listingCache = nil
-        listingBuildRevision = -1
-        nameTable = nil
-        totalSizeCache = nil
-        nodeIndexCache = nil
-        treeRevision += 1
-        treePresentationRevision += 1
-        modsProjection = ModProjection(revision: modsProjection.revision + 1)
+        invalidateProjections()
         let listing = state.allEntries
         guard !listing.isEmpty else {
             treeBuildGeneration += 1
@@ -529,22 +501,12 @@ public final class BrowserModel {
 
     private func receiveListingFailed(_ error: any Error) {
         BrowserTransition.receiveListingFailed(error, &state)
-        listingRevision += 1
-        listingIndexRevision = 0
-        listingCache = nil
-        listingBuildRevision = -1
-        nameTable = nil
+        invalidateProjections()
         treeBuildGeneration += 1
         registry.cancel(.treeBuild)
         registry.cancel(.listingIndex)
-        treeRevision += 1
-        treePresentationRevision += 1
-        totalSizeCache = nil
-        nodeIndexCache = nil
-        nodeIndexRevision = -1
-        modsProjection = ModProjection(revision: modsProjection.revision + 1)
-        hasActiveMods = false
         ranks = RankTable(revision: ranks.revision + 1)
+        hasActiveMods = false
     }
 
     func receiveTree(_ nodes: [Node], generation: Int) {
@@ -572,6 +534,19 @@ public final class BrowserModel {
             )
             await self?.receiveTree(nodes, generation: generation)
         }
+    }
+
+    private func invalidateProjections() {
+        listingRevision += 1
+        listingIndexRevision = 0
+        listingCache = nil
+        listingBuildRevision = -1
+        nameTable = nil
+        totalSizeCache = nil
+        nodeIndex = nil
+        treeRevision += 1
+        treePresentationRevision += 1
+        modsProjection = ModProjection(revision: modsProjection.revision + 1)
     }
 
     private func readyListing(_ revision: Int) -> Listing? {
@@ -694,29 +669,230 @@ extension BrowserModel: ErrorPresenting {
     }
 }
 
+extension BrowserModel {
+    public func requestDeletion(_ entry: Entry) {
+        BrowserTransition.requestDeletion(entry, &state)
+    }
+
+    public func cancelDeletion() {
+        BrowserTransition.cancelDeletion(&state)
+    }
+
+    public func requestRename(_ entry: Entry) {
+        BrowserTransition.requestRename(entry, &state)
+    }
+
+    public func cancelRename() {
+        BrowserTransition.cancelRename(&state)
+    }
+
+    public func deleteEntry(_ entry: Entry) {
+        performEdit(.delete(path: entry.path))
+    }
+
+    public func renameEntry(_ entry: Entry, to path: String) {
+        performEdit(.rename(path: entry.path, to: path))
+    }
+
+    private func performEdit(_ edit: ArchiveEdit) {
+        guard !state.isRewriting,
+              let archiveURL = state.archiveURL,
+              let format = state.format
+        else { return }
+
+        let editArchive = archiveBackend.editArchive
+        let password = state.password
+        BrowserTransition.beginRewrite(&state)
+        resetPreview()
+        let revision = listingRevision
+        registry.spawn(.rewrite, priority: .userInitiated) { [weak self] in
+            do {
+                let listing = try await Logs.withSpan("browser.edit", category: .browser) { _ in
+                    try await editArchive(format, archiveURL, password, [edit])
+                }
+                await self?.receiveEditedEntries(listing, revision: revision)
+            } catch {
+                Logs.emit(
+                    "browser.edit.failed",
+                    category: .browser,
+                    level: .error,
+                    message: failure("edit archive"),
+                    error: error,
+                )
+                await self?.receiveEditFailed(error, revision: revision)
+            }
+        }
+    }
+
+    private func receiveEditedEntries(_ entries: [StdKitListedEntry], revision: Int) {
+        guard revision == listingRevision else { return }
+
+        BrowserTransition.endRewrite(&state)
+        receiveEntries(entries)
+    }
+
+    private func receiveEditFailed(_ error: any Error, revision: Int) {
+        guard revision == listingRevision else { return }
+
+        BrowserTransition.endRewrite(&state)
+        BrowserTransition.noteEditFailed(error, &state)
+    }
+}
+
+public enum InstallStaging {
+    public static let directoryPrefix = "transform-install-"
+    public static let orphanLifetime: TimeInterval = 86_400
+
+    @discardableResult
+    public static func sweepOrphans(now: Date = Date()) -> Int {
+        let swept = StaleFiles.remove(
+            in: Temporary.directory(),
+            matchingPrefix: directoryPrefix,
+            olderThan: now.addingTimeInterval(-orphanLifetime),
+            directoriesOnly: true,
+        )
+        if swept > 0 {
+            Log.shared.meters.counter("browser.install.orphansSwept").increment(by: Int64(swept))
+            Logs.emit(
+                "browser.install.orphansSwept",
+                category: .browser,
+                level: .debug,
+                message: "Reclaimed install staging directories left by dead processes.",
+                fields: ["count": .integer(Int64(swept))],
+            )
+        }
+        return swept
+    }
+}
+
+#if canImport(AppKit)
+    import AppKit
+    import Macros
+
+    public enum InstallError: Error, LocalizedError, Sendable {
+        case missingBundle
+        case alreadyInstalled
+
+        public var errorDescription: String? {
+            switch self {
+            case .missingBundle:
+                "The application bundle was not found after extraction."
+
+            case .alreadyInstalled:
+                "An item with this name already exists in Applications."
+            }
+        }
+    }
+
+    @Client
+    public struct InstallApplicationClient: Sendable {
+        public var install: @Sendable (_ stagedBundle: URL) async throws -> URL
+    }
+
+    extension InstallApplicationClient {
+        public static let liveValue = Self { bundle in
+            let fileManager = FileManager.default
+            let target = URL(filePath: "/Applications", directoryHint: .isDirectory)
+                .appending(path: bundle.lastPathComponent, directoryHint: .isDirectory)
+            guard fileManager.fileExists(atPath: bundle.fileSystemPath) else {
+                throw InstallError.missingBundle
+            }
+            guard !fileManager.fileExists(atPath: target.fileSystemPath) else {
+                throw InstallError.alreadyInstalled
+            }
+
+            try fileManager.copyItem(at: bundle, to: target)
+            await MainActor.run {
+                NSWorkspace.shared.activateFileViewerSelecting([target])
+            }
+            return target
+        }
+    }
+
+#else
+    public struct InstallApplicationClient: Sendable {
+        public var install: @Sendable (_ stagedBundle: URL) async throws -> URL
+
+        public static let liveValue = Self { _ in URL(filePath: "/") }
+    }
+#endif
+
+extension BrowserModel {
+    public func installApplication(_ entry: Entry) {
+        #if canImport(AppKit)
+            guard entry.isApplicationBundle,
+                  let archiveURL = state.archiveURL,
+                  let format = state.format
+            else { return }
+
+            let execute = archiveBackend.execute
+            let password = state.password
+            let install = installer.install
+            let execution = Execution.from(settings.execution.value)
+            registry.spawn(.install, priority: .userInitiated) { [weak self] in
+                do {
+                    try await Logs.withSpan("browser.install", category: .browser) { _ in
+                        let fileManager = FileManager.default
+                        let staging = Temporary.directory()
+                            .appending(
+                                path: InstallStaging.directoryPrefix.appending(UUID().uuidString),
+                                directoryHint: .isDirectory,
+                            )
+                        try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
+                        defer { try? fileManager.removeItem(at: staging) }
+
+                        var options = ArchiveOperationOptions()
+                        options.zipExtraction.password = password
+                        _ = try await execute(
+                            .unarchive(
+                                format: format,
+                                source: archiveURL,
+                                destination: staging,
+                                options: options,
+                                execution: execution,
+                            ),
+                            nil,
+                            nil,
+                        )
+
+                        let bundle = staging.appending(
+                            path: entry.path,
+                            directoryHint: entry.isDirectory ? .isDirectory : .notDirectory,
+                        )
+                        let stagedRoot = staging.standardizedFileURL.fileSystemPath
+                        let normalizedBundle = bundle.standardizedFileURL.fileSystemPath
+                        guard bundle.pathExtension == "app",
+                              Path(stagedRoot)?.contains(normalizedBundle) == true
+                        else {
+                            throw InstallError.missingBundle
+                        }
+
+                        _ = try await install(bundle)
+                    }
+                } catch {
+                    Logs.emit(
+                        "browser.install.failed",
+                        category: .browser,
+                        level: .error,
+                        message: failure("install application"),
+                        error: error,
+                    )
+                    await self?.receiveInstallFailed(error)
+                }
+            }
+        #endif
+    }
+
+    #if canImport(AppKit)
+        private func receiveInstallFailed(_ error: any Error) {
+            let message = (error as? InstallError)?.errorDescription ?? error.localizedDescription
+            BrowserTransition.noteInstallFailed(&state, message: message)
+        }
+    #endif
+}
+
 private struct ExpansionDefaults {
     var revision: Int
     var depth: Int
     var paths: Set<String>
-}
-
-enum NodeSorting {
-    static func comparator(
-        key: Sort.Key,
-        ascending: Bool,
-        groupsDirectoriesFirst: Bool,
-    ) -> (Node, Node) -> Bool {
-        let ordering: (Node, Node) -> Bool = Sort.Order.comparator(
-            key,
-            ascending: ascending,
-            name: \.name,
-            size: \.size,
-            modificationTime: \.modificationTime,
-            kind: \.kind,
-            compressedSize: \.compressedSize,
-        )
-        guard groupsDirectoriesFirst else { return ordering }
-
-        return Sort.Order.groupingDirectoriesFirst(isDirectory: \.isDirectory, then: ordering)
-    }
 }

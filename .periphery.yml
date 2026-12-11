@@ -11,5 +11,7 @@ report_exclude:
   - "**/StdKit/ABI.swift"
   - "**/Mods/ABI/Generated.swift"
   - "**/Mods/SDK/Generated.swift"
+  - "**/Vendor/**"
+  - "**/BuildToolPluginIntermediates/**"
 index_exclude:
   - "**/Derived/**"

@@ -45,17 +45,16 @@ public struct Path: Hashable, Comparable, Sendable,
         URL(filePath: string, directoryHint: string.hasSuffix("/") ? .isDirectory : .notDirectory)
     }
 
+    private static let compoundSuffixes: [String] = (0 ..< kernel_compound_suffix_count()).map {
+        unsafe String(cString: kernel_compound_suffix($0))
+    }
+
     private func compoundSuffix() -> String? {
         let folded = string.lowercased()
-        var longest: String?
-        for index in 0 ..< kernel_compound_suffix_count() {
-            let suffix = unsafe String(cString: kernel_compound_suffix(index))
-            guard folded.hasSuffix(suffix), suffix.count > (longest?.count ?? 0) else { continue }
-
-            longest = suffix
-        }
-
-        return longest.map { String($0.dropFirst()) }
+        let suffix = Self.compoundSuffixes
+            .filter(folded.hasSuffix)
+            .max { $0.count < $1.count }
+        return suffix.map { String($0.dropFirst()) }
     }
 
     public var `extension`: String {
@@ -121,25 +120,22 @@ public struct Path: Hashable, Comparable, Sendable,
 
     private static func join(_ prefix: String, _ components: some Sequence<some StringProtocol>) -> String {
         assert(prefix.first == "/")
-        var result = prefix
+        var parts = prefix.split(separator: "/").map(String.init)
         for component in components {
-            assert(!component.contains("/"))
             switch component {
             case "..":
-                if let index = result.lastIndex(of: "/"), index != result.startIndex {
-                    result = String(result[result.startIndex ..< index])
-                } else {
-                    result = "/"
+                if !parts.isEmpty {
+                    parts.removeLast()
                 }
 
             case ".":
                 break
 
             default:
-                result = result == "/" ? "/\(component)" : "\(result)/\(component)"
+                parts += String(component).split(separator: "/").map(String.init)
             }
         }
-        return result
+        return parts.isEmpty ? "/" : "/" + parts.joined(separator: "/")
     }
 
     public init(from decoder: any Decoder) throws {

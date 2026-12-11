@@ -1,3 +1,7 @@
+extension ModsLimitDescriptor {
+    func clamped(_ value: Int) -> Int { min(max(value, minimum), maximum) }
+}
+
 extension ModsCapabilityDescriptor {
     public var methods: [ModsMethodID] { ModsABI.methods(for: id) }
 }
@@ -13,11 +17,7 @@ extension ModsCapabilityID {
 }
 
 extension ModsMethodID {
-    public var name: String { ModsABI.method(self).name }
-
     public var capability: ModsCapabilityID { ModsABI.method(self).capability }
-
-    public var qualifiedName: String { ModsABI.capability(capability).name + "." + name }
 }
 
 extension ModsLimitID {
@@ -27,6 +27,32 @@ extension ModsLimitID {
         guard let id = ModsABI.limit(key: key) else { return nil }
 
         self = id
+    }
+}
+
+public enum ModsControl: String, CaseIterable, Sendable {
+    case ping = "ping"
+    case shutdown = "shutdown"
+    case hello = "hello"
+    case load = "load"
+
+    public static let capability = "control"
+}
+
+public enum ModsFrontend: String, CaseIterable, Sendable, Equatable {
+    case javaScript = "js"
+    case wasm = "wasm"
+
+    public var entryExtension: String { rawValue }
+
+    public var entryLimit: ModsLimitID {
+        switch self {
+        case .javaScript:
+            .sourceBytes
+
+        case .wasm:
+            .moduleBytes
+        }
     }
 }
 

@@ -5,6 +5,12 @@ import ModsSDK
 import Synchronization
 @_spi(Fuzzing) import WasmKit
 
+enum WasmFault: Error {
+    case deadline
+    case terminated
+    case allocation
+}
+
 @MemberwiseInit(access: "fileprivate")
 private struct Instantiation {
     let store: Store
@@ -38,6 +44,212 @@ private final class HostcallGate: Sendable {
     }
 }
 
+private enum WasiPreview1 {
+    enum Errno: UInt32 {
+        case badf = 8
+        case fault = 21
+        case notsup = 58
+        case notcapable = 76
+    }
+
+    enum Behavior {
+        case success
+        case sizes
+        case clockResolution
+        case clockTime
+        case errno(Errno)
+        case random
+        case exit
+    }
+
+    struct Signature {
+        let parameters: [ValueType]
+        let results: [ValueType]
+
+        init(_ text: String) {
+            var parameters: [ValueType] = []
+            var results: [ValueType] = []
+            var inResults = false
+            for byte in text.utf8 {
+                switch byte {
+                case 0x3E:
+                    inResults = true
+
+                case 0x69:
+                    if inResults { results.append(.i32) } else { parameters.append(.i32) }
+
+                case 0x6C:
+                    if inResults { results.append(.i64) } else { parameters.append(.i64) }
+
+                default:
+                    preconditionFailure("A WASI signature states only i, l, and >.")
+                }
+            }
+            self.parameters = parameters
+            self.results = results
+        }
+    }
+
+    struct Stub {
+        let name: String
+        let behavior: Behavior
+        let signature: Signature
+
+        init(_ name: String, _ behavior: Behavior, _ signature: String) {
+            self.name = name
+            self.behavior = behavior
+            self.signature = Signature(signature)
+        }
+    }
+
+    private static let clocks: [UInt32: clockid_t] = [
+        0: CLOCK_REALTIME,
+        1: CLOCK_UPTIME_RAW,
+        2: CLOCK_PROCESS_CPUTIME_ID,
+        3: CLOCK_THREAD_CPUTIME_ID,
+    ]
+
+    static let stubs: [Stub] = [
+        .init("args_get", .success, "ii>i"),
+        .init("args_sizes_get", .sizes, "ii>i"),
+        .init("clock_res_get", .clockResolution, "ii>i"),
+        .init("clock_time_get", .clockTime, "ili>i"),
+        .init("environ_get", .success, "ii>i"),
+        .init("environ_sizes_get", .sizes, "ii>i"),
+        .init("fd_advise", .errno(.badf), "illi>i"),
+        .init("fd_allocate", .errno(.badf), "ill>i"),
+        .init("fd_close", .errno(.badf), "i>i"),
+        .init("fd_datasync", .errno(.badf), "i>i"),
+        .init("fd_fdstat_get", .errno(.badf), "ii>i"),
+        .init("fd_fdstat_set_flags", .errno(.badf), "ii>i"),
+        .init("fd_fdstat_set_rights", .errno(.badf), "ill>i"),
+        .init("fd_filestat_get", .errno(.badf), "ii>i"),
+        .init("fd_filestat_set_size", .errno(.badf), "il>i"),
+        .init("fd_filestat_set_times", .errno(.badf), "illi>i"),
+        .init("fd_pread", .errno(.badf), "iiili>i"),
+        .init("fd_prestat_get", .errno(.badf), "ii>i"),
+        .init("fd_prestat_dir_name", .errno(.badf), "iii>i"),
+        .init("fd_pwrite", .errno(.badf), "iiili>i"),
+        .init("fd_read", .errno(.badf), "iiii>i"),
+        .init("fd_readdir", .errno(.badf), "iiili>i"),
+        .init("fd_renumber", .errno(.badf), "ii>i"),
+        .init("fd_seek", .errno(.badf), "ilii>i"),
+        .init("fd_sync", .errno(.badf), "i>i"),
+        .init("fd_tell", .errno(.badf), "ii>i"),
+        .init("fd_write", .errno(.badf), "iiii>i"),
+        .init("path_create_directory", .errno(.notcapable), "iii>i"),
+        .init("path_filestat_get", .errno(.notcapable), "iiiii>i"),
+        .init("path_filestat_set_times", .errno(.notcapable), "iiiilli>i"),
+        .init("path_link", .errno(.notcapable), "iiiiiii>i"),
+        .init("path_open", .errno(.notcapable), "iiiiillii>i"),
+        .init("path_readlink", .errno(.notcapable), "iiiiii>i"),
+        .init("path_remove_directory", .errno(.notcapable), "iii>i"),
+        .init("path_rename", .errno(.notcapable), "iiiiii>i"),
+        .init("path_symlink", .errno(.notcapable), "iiiii>i"),
+        .init("path_unlink_file", .errno(.notcapable), "iii>i"),
+        .init("poll_oneoff", .errno(.notsup), "iiii>i"),
+        .init("proc_exit", .exit, "i>"),
+        .init("random_get", .random, "ii>i"),
+        .init("sched_yield", .success, ">i"),
+        .init("sock_accept", .errno(.notsup), "iii>i"),
+        .init("sock_recv", .errno(.notsup), "iiiiii>i"),
+        .init("sock_send", .errno(.notsup), "iiiii>i"),
+        .init("sock_shutdown", .errno(.notsup), "ii>i"),
+    ]
+
+    static func perform(
+        _ behavior: Behavior,
+        caller: borrowing Caller,
+        arguments: [Value],
+    ) throws -> [Value] {
+        switch behavior {
+        case .success:
+            [.i32(0)]
+
+        case .sizes:
+            sizes(caller: caller, arguments: arguments)
+
+        case .clockResolution:
+            resolution(caller: caller, arguments: arguments)
+
+        case .clockTime:
+            time(caller: caller, arguments: arguments)
+
+        case let .errno(value):
+            failure(value)
+
+        case .random:
+            random(caller: caller, arguments: arguments)
+
+        case .exit:
+            throw WasmFault.terminated
+        }
+    }
+
+    static func failure(_ value: Errno) -> [Value] {
+        [.i32(value.rawValue)]
+    }
+
+    private static func resolution(caller: borrowing Caller, arguments: [Value]) -> [Value] {
+        guard let memory = GuestMemory.memory(in: caller),
+              GuestMemory.write(UInt64(1), to: memory, at: arguments[1]) else {
+            return failure(.fault)
+        }
+
+        return [.i32(0)]
+    }
+
+    private static func random(caller: borrowing Caller, arguments: [Value]) -> [Value] {
+        guard let memory = GuestMemory.memory(in: caller) else {
+            return failure(.fault)
+        }
+
+        let offset = Int(arguments[0].i32)
+        let count = Int(arguments[1].i32)
+        return GuestMemory.withSlice(memory) { slice in
+            guard slice.contains(offset: offset, length: count) else {
+                return failure(.fault)
+            }
+
+            var generated = SystemRandomNumberGenerator()
+            var cursor = offset
+            var remaining = count
+            while remaining > 0 {
+                var chunk = generated.next()
+                let take = min(remaining, MemoryLayout<UInt64>.size)
+                let written = withUnsafeBytes(of: &chunk) { raw in
+                    slice.write(offset: cursor, bytes: Array(raw.prefix(take)))
+                }
+                guard written else { return failure(.fault) }
+
+                cursor += take
+                remaining -= take
+            }
+            return [.i32(0)]
+        } ?? failure(.fault)
+    }
+
+    private static func sizes(caller: borrowing Caller, arguments: [Value]) -> [Value] {
+        guard let memory = GuestMemory.memory(in: caller),
+              GuestMemory.write(UInt32(0), to: memory, at: arguments[0]),
+              GuestMemory.write(UInt32(0), to: memory, at: arguments[1]) else {
+            return failure(.fault)
+        }
+
+        return [.i32(0)]
+    }
+
+    private static func time(caller: borrowing Caller, arguments: [Value]) -> [Value] {
+        let now = clock_gettime_nsec_np(clocks[arguments[0].i32] ?? CLOCK_UPTIME_RAW)
+        guard let memory = GuestMemory.memory(in: caller),
+              GuestMemory.write(now, to: memory, at: arguments[2]) else {
+            return failure(.fault)
+        }
+
+        return [.i32(0)]
+    }
+}
+
 private final class WasmState {
     private let limits: ModsLimits
     private let hostCall: Guest.HostCall
@@ -65,10 +277,8 @@ private final class WasmState {
             return .status(.unsupported, "The guest does not export transform_dispatch.")
         }
 
-        let payloadBytes: [UInt8] = payload.map(ModsCodec.emit) ?? Array("{}".utf8)
-        let capabilityBytes = Array(capability.utf8)
-        let methodBytes = Array(method.utf8)
-        let totalBytes = capabilityBytes.count + methodBytes.count + payloadBytes.count
+        let parts = [Array(capability.utf8), Array(method.utf8), payload.map(ModsCodec.emit) ?? Array("{}".utf8)]
+        let totalBytes = parts.reduce(0) { $0 + $1.count }
         guard totalBytes <= Int(UInt32.max) else {
             return .status(.resourceLimit, "The call input exceeds guest memory.")
         }
@@ -78,29 +288,11 @@ private final class WasmState {
         do {
             result = try gate.run {
                 let base = try alloc([.i32(UInt32(totalBytes))]).first?.i32 ?? 0
-                guard base > 0 else { throw WasmFault.allocation }
-
-                let offset = Int(base)
-                let payloadOffset = offset + capabilityBytes.count + methodBytes.count
-                guard payloadOffset + payloadBytes.count <= memory.byteCount else {
+                guard base > 0, let spans = GuestMemory.write(parts, to: memory, at: Int(base)) else {
                     throw WasmFault.allocation
                 }
 
-                let written = GuestMemory.withSlice(memory) { slice in
-                    slice.write(offset: offset, bytes: capabilityBytes)
-                        && slice.write(offset: offset + capabilityBytes.count, bytes: methodBytes)
-                        && slice.write(offset: payloadOffset, bytes: payloadBytes)
-                } ?? false
-                guard written else { throw WasmFault.allocation }
-
-                return try dispatch([
-                    .i32(base),
-                    .i32(UInt32(capabilityBytes.count)),
-                    .i32(UInt32(offset + capabilityBytes.count)),
-                    .i32(UInt32(methodBytes.count)),
-                    .i32(UInt32(payloadOffset)),
-                    .i32(UInt32(payloadBytes.count)),
-                ])
+                return try dispatch(spans.flatMap(\.arguments))
             }
         } catch WasmFault.deadline {
             return .status(.resourceLimit, "The WebAssembly call exceeded its wall limit.")
@@ -206,7 +398,6 @@ private final class WasmState {
     private func hostcallFunction(store: Store) -> Function {
         let hostCall = hostCall
         let hostcallGate = hostcallGate
-        let declared = HostcallSignature.declaredParameters
         return Function(
             store: store,
             parameters: Array(repeating: ValueType.i32, count: HostcallSignature.wasmParameters),
@@ -216,14 +407,14 @@ private final class WasmState {
 
             defer { hostcallGate.leave() }
 
-            guard let memory = caller.instance?.exports[memory: "memory"],
-                  arguments.count >= declared else {
+            guard arguments.count >= HostcallSignature.declaredParameters,
+                  let memory = GuestMemory.memory(in: caller) else {
                 return [.i64(0)]
             }
 
-            let capability = GuestMemory.text(memory, Int(arguments[0].i32), Int(arguments[1].i32))
-            let method = GuestMemory.text(memory, Int(arguments[2].i32), Int(arguments[3].i32))
-            let payload = ModsCodec.parse(GuestMemory.bytes(memory, Int(arguments[4].i32), Int(arguments[5].i32)))
+            let capability = GuestMemory.text(memory, GuestSpan(arguments: arguments, pair: 0))
+            let method = GuestMemory.text(memory, GuestSpan(arguments: arguments, pair: 1))
+            let payload = ModsCodec.parse(GuestMemory.bytes(memory, GuestSpan(arguments: arguments, pair: 2)))
             guard case let .value(value) = hostCall(capability, method, payload) else {
                 return [.i64(0)]
             }
@@ -232,14 +423,8 @@ private final class WasmState {
             guard !data.isEmpty, data.count <= Int(UInt32.max),
                   let alloc = caller.instance?.exports[function: "transform_alloc"],
                   let pointer = (try? alloc.invoke([.i32(UInt32(data.count))]))?.first?.i32,
-                  pointer != 0 else {
-                return [.i64(0)]
-            }
-
-            let written = GuestMemory.withSlice(memory) { slice in
-                slice.write(offset: Int(pointer), bytes: data)
-            } ?? false
-            guard written else { return [.i64(0)] }
+                  pointer != 0,
+                  GuestMemory.write(data, to: memory, at: Int(pointer)) else { return [.i64(0)] }
 
             return [.i64(UInt64(bitPattern: PackedPointer.pack(pointer: pointer, length: UInt32(data.count))))]
         }

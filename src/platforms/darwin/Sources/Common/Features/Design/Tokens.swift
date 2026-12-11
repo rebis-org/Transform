@@ -28,34 +28,18 @@ public enum Palette {
     public static let warning = Color(system: .systemOrange)
     public static let purple = Color(system: .systemPurple)
 
+    private static let tagColors: [String: Color] = [
+        "red": destructive,
+        "orange": warning,
+        "green": success,
+        "blue": Wash.active,
+        "purple": purple,
+    ]
+
     public static func tag(_ name: String?) -> Color? {
-        switch Tag(rawValue: name ?? "") {
-        case .red:
-            destructive
+        guard let name else { return nil }
 
-        case .orange:
-            warning
-
-        case .green:
-            success
-
-        case .blue:
-            .accentColor
-
-        case .purple:
-            purple
-
-        case nil:
-            nil
-        }
-    }
-
-    private enum Tag: String {
-        case red = "red"
-        case orange = "orange"
-        case green = "green"
-        case blue = "blue"
-        case purple = "purple"
+        return tagColors[name]
     }
 }
 
@@ -66,17 +50,43 @@ public enum Wash {
     public static let active: Color = .accentColor
 }
 
+extension RoundedRectangle {
+    static var chip: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Dimensions.Radius.chip, style: .continuous)
+    }
+
+    static var card: RoundedRectangle {
+        RoundedRectangle(cornerRadius: Dimensions.Radius.card, style: .continuous)
+    }
+}
+
 public enum Motion {
     public static var highlightDuration: CGFloat {
-        DesignMetrics.current.motionHighlightDuration
+        tunable(\.motionHighlightDuration)
     }
 
     public static var standardDuration: CGFloat {
-        DesignMetrics.current.motionStandardDuration
+        tunable(\.motionStandardDuration)
     }
 
     public static var presentDuration: CGFloat {
-        DesignMetrics.current.motionPresentDuration
+        tunable(\.motionPresentDuration)
+    }
+
+    public static var pressScale: CGFloat {
+        tunable(\.motionPressScale)
+    }
+
+    public static var pressDuration: CGFloat {
+        tunable(\.motionPressDuration)
+    }
+
+    public static var modalShadowRadius: CGFloat {
+        tunable(\.motionModalShadowRadius)
+    }
+
+    public static var modalShadowOpacity: CGFloat {
+        tunable(\.motionModalShadowOpacity)
     }
 
     public static var bounceSpring: Animation {
@@ -95,28 +105,16 @@ public enum Motion {
         bounceSpring
     }
 
-    public static var pressScale: CGFloat {
-        DesignMetrics.current.motionPressScale
-    }
-
-    public static var pressDuration: CGFloat {
-        DesignMetrics.current.motionPressDuration
-    }
-
     public static var press: Animation {
         .spring(duration: pressDuration, bounce: 0.05)
     }
 
-    public static var modalShadowRadius: CGFloat {
-        DesignMetrics.current.motionModalShadowRadius
-    }
-
-    public static var modalShadowOpacity: CGFloat {
-        DesignMetrics.current.motionModalShadowOpacity
-    }
-
     public static func stagger(index: Int, step: CGFloat = 0.04, cap: CGFloat = 0.4) -> Animation {
         .smooth(duration: standardDuration).delay(min(CGFloat(index) * step, cap))
+    }
+
+    private static func tunable(_ keyPath: KeyPath<TunablePreferences, Double>) -> CGFloat {
+        CGFloat(DesignMetrics.current[keyPath: keyPath])
     }
 }
 
@@ -169,50 +167,48 @@ extension View {
         self.opacity(isHidden ? opacity : 1.0)
     }
 
-    @ContentBuilder
+    package func captionText() -> some View {
+        font(.caption).foregroundStyle(.secondary)
+    }
+
     public func symbolEffectBounceIfAllowed(value: some Equatable) -> some View {
-        if AccessibilitySettings.reducesMotion {
-            self
-        } else {
-            symbolEffect(.bounce, value: value)
-        }
+        motionGated { $0.symbolEffect(.bounce, value: value) }
     }
 
-    @ContentBuilder
     public func symbolEffectAppearIfAllowed(isActive: Bool) -> some View {
-        if AccessibilitySettings.reducesMotion {
-            self
-        } else {
-            symbolEffect(.appear, isActive: isActive)
-        }
+        motionGated { $0.symbolEffect(.appear, isActive: isActive) }
     }
 
-    @ContentBuilder
     public func symbolEffectWiggleIfAllowed(value: some Equatable) -> some View {
-        if #available(macOS 15.0, iOS 18.0, *), !AccessibilitySettings.reducesMotion {
-            symbolEffect(.wiggle, value: value)
-        } else {
-            self
+        motionGated { view in
+            if #available(macOS 15.0, iOS 18.0, *) {
+                view.symbolEffect(.wiggle, value: value)
+            } else {
+                view
+            }
         }
     }
 
-    @ContentBuilder
     public func symbolReplaceTransitionIfAllowed() -> some View {
-        if #available(macOS 15.0, iOS 18.0, *), !AccessibilitySettings.reducesMotion {
-            contentTransition(.symbolEffect(.replace.magic(fallback: .replace)))
-        } else if !AccessibilitySettings.reducesMotion {
-            contentTransition(.symbolEffect(.replace))
-        } else {
-            self
+        motionGated { view in
+            if #available(macOS 15.0, iOS 18.0, *) {
+                view.contentTransition(.symbolEffect(.replace.magic(fallback: .replace)))
+            } else {
+                view.contentTransition(.symbolEffect(.replace))
+            }
         }
     }
 
-    @ContentBuilder
     public func numericTextTransitionIfAllowed() -> some View {
+        motionGated { $0.contentTransition(.numericText()) }
+    }
+
+    @ContentBuilder
+    private func motionGated(@ContentBuilder _ effect: (Self) -> some View) -> some View {
         if AccessibilitySettings.reducesMotion {
             self
         } else {
-            contentTransition(.numericText())
+            effect(self)
         }
     }
 }

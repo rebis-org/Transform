@@ -1073,6 +1073,7 @@ let apps: [AppSpec] = [
             .folderReference(path: "Sources/Resources/Mods"),
             .glob(pattern: "Sources/Platform/Aqua/Support/InfoPlist.xcstrings"),
             .glob(pattern: "Sources/Platform/Aqua/Support/AppShortcuts.xcstrings"),
+            .glob(pattern: "Sources/Platform/Aqua/Support/PrivacyInfo.xcprivacy"),
         ],
         links: shellLinks + [
             .module(.aquaApp), .module(.mods), .module(.modsHelperExe), .module(.modsService),

@@ -10,7 +10,7 @@ public final class AppKitBridge<Item>: NSObject,
     public var isItemExpandable: ((Item) -> Bool)?
     public var shouldExpandItem: (Item) -> Bool = { _ in true }
     public var makeCellView: (Item, NSUserInterfaceItemIdentifier?, NSTableView) -> NSView? = { _, _, _ in nil }
-    public var pasteboardWriter: ((Item) -> (any NSPasteboardWriting)?)?
+    public var pasteboardWriter: ((Item) -> any NSPasteboardWriting?)?
     public var selectionDidChange: (([Item]) -> Void)?
 
     private weak var tableView: NSTableView?
@@ -81,7 +81,7 @@ public final class AppKitBridge<Item>: NSObject,
         selectionDidChange?(selectedItems)
     }
 
-    public func tableView(_: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
+    public func tableView(_: NSTableView, pasteboardWriterForRow row: Int) -> any NSPasteboardWriting? {
         guard items.indices.contains(row) else { return nil }
 
         return pasteboardWriter?(items[row])
@@ -121,7 +121,7 @@ public final class AppKitBridge<Item>: NSObject,
         selectionDidChange?(selectedItems)
     }
 
-    public func outlineView(_: NSOutlineView, pasteboardWriterForItem item: Any) -> (any NSPasteboardWriting)? {
+    public func outlineView(_: NSOutlineView, pasteboardWriterForItem item: Any) -> any NSPasteboardWriting? {
         guard let item = item as? Item else { return nil }
 
         return pasteboardWriter?(item)

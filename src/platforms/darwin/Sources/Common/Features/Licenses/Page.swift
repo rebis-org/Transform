@@ -10,62 +10,63 @@ public struct LicensesView: View {
     public var body: some View {
         #if os(iOS)
             NavigationStack {
-                LoadableContent(
-                    model.state.components,
-                    retryTitleKey: "licenses.retry",
-                    retryIdentifier: "licenses.retry",
-                    failureTitle: \.title,
-                    failureDetail: \.message,
-                    onRetry: { model.load() },
-                ) { components in
-                    LicenseListView(
-                        components: components,
-                    ) { model.select($0) }
-                }
-                .navigationDestination(
-                    isPresented: Binding(
-                        get: { model.state.selectedComponent != nil },
-                        set: { presented in
-                            if !presented { model.dismissDetail() }
-                        },
-                    ),
-                ) {
-                    if let component = model.state.selectedComponent {
-                        LicenseDetailPage(component: component)
-                    }
-                }
-                .navigationTitle(#localized("licenses.title"))
-                .navigationBarTitleDisplayMode(.large)
+                list
+                    .navigationDestination(isPresented: showsDetail) { detail }
+                    .navigationTitle(#localized("licenses.title"))
+                    .navigationBarTitleDisplayMode(.large)
             }
             .task {
                 model.load()
             }
         #else
-            LoadableContent(
-                model.state.components,
-                retryTitleKey: "licenses.retry",
-                retryIdentifier: "licenses.retry",
-                failureTitle: \.title,
-                failureDetail: \.message,
-                onRetry: { model.load() },
-            ) { components in
-                LicenseListView(
-                    components: components,
-                ) { model.select($0) }
-            }
-            .sheet(item: Binding(
-                get: { model.state.selectedComponent },
-                set: { _ in model.dismissDetail() },
-            )) { component in
-                LicenseDetailView(
-                    component: component,
-                ) { model.dismissDetail() }
-                    .equatable()
-            }
-            .task {
-                model.load()
-            }
+            list
+                .sheet(item: selection) { component in
+                    LicenseDetailSheet(component: component) { model.dismissDetail() }
+                        .equatable()
+                }
+                .task {
+                    model.load()
+                }
         #endif
+    }
+
+    private var list: some View {
+        LoadableContent(
+            model.state.components,
+            retryTitleKey: "licenses.retry",
+            retryIdentifier: "licenses.retry",
+            failureTitle: \.title,
+            failureDetail: \.message,
+            onRetry: { model.load() },
+        ) { components in
+            LicenseListView(components: components) { model.select($0) }
+        }
+    }
+
+    #if os(iOS)
+        @ViewBuilder private var detail: some View {
+            if let component = model.state.selectedComponent {
+                LicenseDetailContent(component: component)
+                    .navigationTitle(Text(verbatim: component.name))
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+    #endif
+
+    private var showsDetail: Binding<Bool> {
+        Binding(
+            get: { model.state.selectedComponent != nil },
+            set: { presented in
+                if !presented { model.dismissDetail() }
+            },
+        )
+    }
+
+    private var selection: Binding<LicenseComponent?> {
+        Binding(
+            get: { model.state.selectedComponent },
+            set: { _ in model.dismissDetail() },
+        )
     }
 }
 
@@ -77,10 +78,13 @@ private struct LicenseListView: View {
         Form {
             Section {
                 ForEach(components) { component in
-                    LicenseRowButton(
-                        component: component,
-                        onSelect: onSelect,
-                    )
+                    Button {
+                        onSelect(component)
+                    } label: {
+                        LicenseRow(component: component)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("licenses.\(component.id).row")
                 }
             }
         }
@@ -89,22 +93,7 @@ private struct LicenseListView: View {
     }
 }
 
-private struct LicenseRowButton: View {
-    let component: LicenseComponent
-    let onSelect: (LicenseComponent) -> Void
-
-    var body: some View {
-        Button {
-            onSelect(component)
-        } label: {
-            LicenseRow(component: component)
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("licenses.\(component.id).row")
-    }
-}
-
-struct LicenseRow: View {
+private struct LicenseRow: View {
     let component: LicenseComponent
 
     var body: some View {
@@ -142,18 +131,6 @@ struct LicenseRow: View {
     }
 }
 
-private struct LicenseDetailPage: View {
-    let component: LicenseComponent
-
-    var body: some View {
-        LicenseDetailContent(component: component)
-            .navigationTitle(Text(verbatim: component.name))
-        #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-        #endif
-    }
-}
-
 private struct LicenseDetailContent: View {
     let component: LicenseComponent
 
@@ -171,7 +148,7 @@ private struct LicenseDetailContent: View {
 }
 
 @MemberwiseEquatable
-private struct LicenseDetailView: View, Equatable {
+private struct LicenseDetailSheet: View, Equatable {
     let component: LicenseComponent
     @EqualityExcluded let onDismiss: () -> Void
 

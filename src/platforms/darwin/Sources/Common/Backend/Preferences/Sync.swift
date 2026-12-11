@@ -156,30 +156,23 @@ package final class CloudMirror: Sendable {
         gate.withLock { _ in
             state.withLock { $0.pending.removeAll() }
 
-            var pass = Pass(
-                metadata: state.withLock { $0.metadata },
-                remote: Self.readMetadata(from: store),
-            )
-            let metadataBefore = pass.metadata
-            let remoteBefore = pass.remote
+            inPass { pass in
+                for name in names.sorted() {
+                    guard storages[name]?.isForced(forKey: name) != true,
+                          store.object(forKey: name) != nil || pass.metadata.generation(of: name) > 0
+                    else { continue }
 
-            for name in names.sorted() {
-                guard storages[name]?.isForced(forKey: name) != true,
-                      store.object(forKey: name) != nil || pass.metadata.generation(of: name) > 0
-                else { continue }
-
-                let decision = Decision(
-                    localValue: nil,
-                    remoteValue: store.object(forKey: name),
-                    local: pass.metadata,
-                    remote: pass.remote,
-                    direction: .local,
-                    rebase: nil,
-                )
-                execute(.pushDeletion, for: name, decision, &pass)
+                    let decision = Decision(
+                        localValue: nil,
+                        remoteValue: store.object(forKey: name),
+                        local: pass.metadata,
+                        remote: pass.remote,
+                        direction: .local,
+                        rebase: nil,
+                    )
+                    execute(.pushDeletion, for: name, decision, &pass)
+                }
             }
-
-            persist(pass, metadataBefore: metadataBefore, remoteBefore: remoteBefore)
         }
     }
 
@@ -268,30 +261,24 @@ package final class CloudMirror: Sendable {
 
         flushPendingLocalWrites()
 
-        var pass = Pass(
-            metadata: state.withLock { $0.metadata },
-            remote: Self.readMetadata(from: store),
-        )
-        let metadataBefore = pass.metadata
-        let remoteBefore = pass.remote
-        let rebase = state.withLock { $0.rebase }
-        let snapshots = snapshots()
+        inPass { pass in
+            let rebase = state.withLock { $0.rebase }
+            let snapshots = snapshots()
 
-        for name in names.sorted() {
-            guard storages[name]?.isForced(forKey: name) != true else { continue }
+            for name in names.sorted() {
+                guard storages[name]?.isForced(forKey: name) != true else { continue }
 
-            let decision = Decision(
-                localValue: snapshots.local[name],
-                remoteValue: snapshots.remote[name],
-                local: pass.metadata,
-                remote: pass.remote,
-                direction: direction,
-                rebase: rebase,
-            )
-            execute(effect(for: name, decision), for: name, decision, &pass)
+                let decision = Decision(
+                    localValue: snapshots.local[name],
+                    remoteValue: snapshots.remote[name],
+                    local: pass.metadata,
+                    remote: pass.remote,
+                    direction: direction,
+                    rebase: rebase,
+                )
+                execute(effect(for: name, decision), for: name, decision, &pass)
+            }
         }
-
-        persist(pass, metadataBefore: metadataBefore, remoteBefore: remoteBefore)
     }
 
     private func flushPendingLocalWrites() {
@@ -320,43 +307,37 @@ package final class CloudMirror: Sendable {
     }
 
     private func flushLocked(_ pending: Set<String>) {
-        var pass = Pass(
-            metadata: state.withLock { $0.metadata },
-            remote: Self.readMetadata(from: store),
-        )
-        let metadataBefore = pass.metadata
-        let remoteBefore = pass.remote
+        var didPush = false
+        inPass { pass in
+            for name in pending.sorted() {
+                guard let storage = storages[name], !storage.isForced(forKey: name) else { continue }
 
-        for name in pending.sorted() {
-            guard let storage = storages[name], !storage.isForced(forKey: name) else { continue }
+                let localValue = storage.persistedObject(forKey: name)
+                let remoteValue = store.object(forKey: name)
 
-            let localValue = storage.persistedObject(forKey: name)
-            let remoteValue = store.object(forKey: name)
+                guard localValue != remoteValue else { continue }
 
-            guard localValue != remoteValue else { continue }
+                let effect: Effect
+                if localValue != nil {
+                    effect = .pushValue
+                } else {
+                    guard pass.metadata.generation(of: name) > 0, !pass.metadata.isDeleted(name) else { continue }
 
-            let effect: Effect
-            if localValue != nil {
-                effect = .pushValue
-            } else {
-                guard pass.metadata.generation(of: name) > 0, !pass.metadata.isDeleted(name) else { continue }
-
-                effect = .pushDeletion
+                    effect = .pushDeletion
+                }
+                let decision = Decision(
+                    localValue: localValue,
+                    remoteValue: remoteValue,
+                    local: pass.metadata,
+                    remote: pass.remote,
+                    direction: .local,
+                    rebase: nil,
+                )
+                execute(effect, for: name, decision, &pass)
             }
-            let decision = Decision(
-                localValue: localValue,
-                remoteValue: remoteValue,
-                local: pass.metadata,
-                remote: pass.remote,
-                direction: .local,
-                rebase: nil,
-            )
-            execute(effect, for: name, decision, &pass)
+            didPush = pass.didPush
         }
-
-        persist(pass, metadataBefore: metadataBefore, remoteBefore: remoteBefore)
-
-        if pass.didPush {
+        if didPush {
             endRebaseOnUserWrite()
         }
     }
@@ -545,6 +526,17 @@ package final class CloudMirror: Sendable {
         return data.count
     }
 
+    private func inPass(_ body: (inout Pass) -> Void) {
+        var pass = Pass(
+            metadata: state.withLock { $0.metadata },
+            remote: Self.readMetadata(from: store),
+        )
+        let metadataBefore = pass.metadata
+        let remoteBefore = pass.remote
+        body(&pass)
+        persist(pass, metadataBefore: metadataBefore, remoteBefore: remoteBefore)
+    }
+
     private func persist(
         _ pass: Pass,
         metadataBefore: CloudMetadata,
@@ -675,5 +667,77 @@ package enum CloudSync {
                 Self.mirrorLocalChanges(names)
             }
         }
+    }
+}
+
+@MainActor
+package final class ExternalChangeMonitor {
+    private let storage: PreferenceStorage
+    private let keys: [String]
+    private let onChange: @MainActor @Sendable ([String]) -> Void
+    private var observations: [NoticeObservation] = []
+    private var doorbellObservers: [Doorbell.Observer] = []
+    private var snapshot: [String: PreferenceValue] = [:]
+    private var isObserving = true
+
+    package init(
+        storage: PreferenceStorage,
+        keys: [String],
+        doorbells: [Doorbell] = [],
+        onChange: @escaping @MainActor @Sendable ([String]) -> Void,
+    ) {
+        self.storage = storage
+        self.keys = keys
+        self.onChange = onChange
+        snapshot = Self.capture(storage, keys)
+        subscribe(doorbells)
+    }
+
+    package func refresh() {
+        guard isObserving else { return }
+
+        let next = Self.capture(storage, keys)
+        let changed = keys.filter { snapshot[$0] != next[$0] }
+        snapshot = next
+        guard !changed.isEmpty else { return }
+
+        Logs.emit(
+            "preferences.externalChange",
+            category: .app,
+            level: .debug,
+            message: "external preference change detected",
+            fields: ["keys": .text(changed.joined(separator: ","))],
+        )
+        onChange(changed)
+    }
+
+    package func invalidate() {
+        guard isObserving else { return }
+
+        isObserving = false
+        observations.removeAll()
+        doorbellObservers.removeAll()
+    }
+
+    private func subscribe(_ doorbells: [Doorbell]) {
+        if let name = storage.changeNotification, let kind = Notices.Kind(name: name) {
+            observations.append(Notices.observe(kind) { [weak self] _ in self?.refresh() })
+        }
+        observations.append(Notices.observe(.defaultsValuesRemoved) { [weak self] _ in self?.refresh() })
+        for doorbell in doorbells {
+            doorbellObservers.append(Doorbell.Observer(doorbell) { [weak self] in
+                self?.refresh()
+            })
+        }
+    }
+
+    private static func capture(_ storage: PreferenceStorage, _ keys: [String]) -> [String: PreferenceValue] {
+        var values: [String: PreferenceValue] = [:]
+        for key in keys {
+            if let value = storage.object(forKey: key) {
+                values[key] = value
+            }
+        }
+        return values
     }
 }

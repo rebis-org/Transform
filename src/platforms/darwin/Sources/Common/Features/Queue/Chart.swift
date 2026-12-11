@@ -60,6 +60,14 @@ enum ThroughputSeries {
     }
 }
 
+extension TaskProgressSnapshot {
+    func throughputChart(sampleCount: Int?) -> ThroughputChart? {
+        guard let sampleCount, samples.count > 1 else { return nil }
+
+        return ThroughputChart(samples: samples, sampleCount: sampleCount)
+    }
+}
+
 struct ThroughputChart: View {
     let samples: [ProgressSample]
     let sampleCount: Int
@@ -74,8 +82,14 @@ struct ThroughputChart: View {
                     y: .value("queue.bytesPerSecond", point.bytesPerSecond),
                 )
                 .foregroundStyle(
-                    .linearGradient(
-                        colors: [Color.accentColor.opacity(0.22), Color.accentColor.opacity(0)],
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color.accentColor.opacity(0.22), location: 0),
+                            .init(color: Color.accentColor.opacity(0.1925), location: 0.25),
+                            .init(color: Color.accentColor.opacity(0.11), location: 0.5),
+                            .init(color: Color.accentColor.opacity(0.0275), location: 0.75),
+                            .init(color: Color.accentColor.opacity(0), location: 1),
+                        ],
                         startPoint: .top,
                         endPoint: .bottom,
                     ),

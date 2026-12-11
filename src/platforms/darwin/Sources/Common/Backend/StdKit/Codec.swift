@@ -1,4 +1,5 @@
 public import Foundation
+import Macros
 import StdK
 
 extension StdKitFlateContainer {
@@ -12,6 +13,65 @@ extension StdKitFlateContainer {
 
         default:
             .deflateProfile
+        }
+    }
+}
+
+@MemberwiseInit
+package struct StdKitDecodeSurface: OptionSet, Sendable {
+    package let rawValue: Int
+
+    package static let window = Self(rawValue: 1 << 0)
+    package static let zstdDictionary = Self(rawValue: 1 << 1)
+    package static let ppmdUnpackSize = Self(rawValue: 1 << 2)
+    package static let deltaDistance = Self(rawValue: 1 << 3)
+    package static let bcjKind = Self(rawValue: 1 << 4)
+    package static let bcj2Streams = Self(rawValue: 1 << 5)
+}
+
+extension StdKitCompressionCodec {
+    package var decodeSurface: StdKitDecodeSurface {
+        switch self {
+        case .lzma2, .xz:
+            .window
+
+        case .zstd:
+            [.window, .zstdDictionary]
+
+        case .ppmd:
+            .ppmdUnpackSize
+
+        case .delta:
+            .deltaDistance
+
+        case .bcj:
+            .bcjKind
+
+        case .bcj2:
+            .bcj2Streams
+
+        case .brotli, .bzip2, .flate, .lz4, .lzma, .lzo, .zlib:
+            []
+        }
+    }
+
+    var plansEncodeOutput: Bool {
+        switch self {
+        case .bcj, .delta, .ppmd:
+            false
+
+        default:
+            true
+        }
+    }
+
+    var plansDecodeOutput: Bool {
+        switch self {
+        case .bcj, .bcj2, .delta:
+            false
+
+        default:
+            true
         }
     }
 }
@@ -58,7 +118,6 @@ extension StdKitClient {
         var bcj: StdKitBcjCompressionOptions
         var delta: StdKitDeltaCompressionOptions
         var usesPlanningBound: Bool
-        var resourceLimit: UInt64
     }
 
     public func encode(
@@ -91,89 +150,57 @@ extension StdKitClient {
             bcj: bcj,
             delta: delta,
             usesPlanningBound: usesPlanningBound,
+        )
+        let call = try Self.encodeCall(codec, inputs)
+        let plan = StdKitCallPlan.write(
+            call.profile,
+            payload: payload,
+            params: call.params,
+            usesPlanningBound: inputs.usesPlanningBound && codec.plansEncodeOutput,
             resourceLimit: resourceLimit,
         )
         return try Envelope.runOutput(
-            plan: Self.encodePlan(codec, inputs),
+            plan: plan,
             context: "\(codec.rawValue) encode",
             execution: execution,
         )
     }
 
-    private static func encodePlan(
+    private static func encodeCall(
         _ codec: StdKitCompressionCodec,
         _ inputs: EncodeInputs,
-    ) throws -> StdKitCallPlan {
+    ) throws -> (profile: StdKitID, params: [StdKitParameterSpec]) {
         let payload = inputs.payload
-        let limit = inputs.resourceLimit
-        let bound = inputs.usesPlanningBound
         switch codec {
-        case .flate:
-            return StdKitCallPlan.write(
-                .deflateProfile, payload: payload, params: StdKitParameterSpec.deflateParams(inputs.flate),
-                usesPlanningBound: bound, resourceLimit: limit,
-            )
+        case .bcj:
+            return (.bcjProfile, StdKitParameterSpec.bcjParams(inputs.bcj))
 
-        case .xz:
-            var params = [StdKitParameterSpec.dictionaryParam(effectiveDictionary(inputs.lzma.dictionary, payload: payload))]
-            params.append(contentsOf: StdKitParameterSpec.xzParams(inputs.xz))
-            params.append(contentsOf: StdKitParameterSpec.lzmaCompressionParams(inputs.lzma))
-            return StdKitCallPlan.write(
-                .xzProfile, payload: payload, params: params,
-                usesPlanningBound: bound, resourceLimit: limit,
-            )
+        case .bcj2:
+            throw StdKitError.unsupportedOperation("The bcj2 profile decodes only; encode has no verb.")
 
-        case .zstd:
-            if let frameSize = inputs.zstd.seekableFrameSize {
-                return StdKitCallPlan.write(
-                    .zstdSeekableProfile, payload: payload,
-                    params: StdKitParameterSpec.seekableFrameSizeParam(frameSize).map { [$0] } ?? [],
-                    usesPlanningBound: bound, resourceLimit: limit,
-                )
-            }
-            var params = [StdKitParameterSpec.windowParam(effectiveWindow(inputs.zstd.window, payload: payload))]
-            params.append(contentsOf: StdKitParameterSpec.zstdParams(inputs.zstd))
-            return StdKitCallPlan.write(
-                .zstdProfile, payload: payload, params: params,
-                usesPlanningBound: bound, resourceLimit: limit,
-            )
-
-        case .lzma2:
-            var params = [StdKitParameterSpec.dictionaryParam(effectiveDictionary(inputs.lzma.dictionary, payload: payload))]
-            params.append(contentsOf: StdKitParameterSpec.lzmaCompressionParams(inputs.lzma))
-            return StdKitCallPlan.write(
-                .lzma2Profile, payload: payload, params: params,
-                usesPlanningBound: bound, resourceLimit: limit,
-            )
-
-        case .lzma:
-            var params = [StdKitParameterSpec.dictionaryParam(effectiveDictionary(inputs.lzma.dictionary, payload: payload))]
-            params.append(contentsOf: StdKitParameterSpec.lzmaCompressionParams(inputs.lzma))
-            return StdKitCallPlan.write(
-                .lzmaFileProfile, payload: payload, params: params,
-                usesPlanningBound: bound, resourceLimit: limit,
-            )
+        case .brotli:
+            return (.brotliProfile, StdKitParameterSpec.brotliParams(inputs.brotli))
 
         case .bzip2:
-            return StdKitCallPlan.write(
-                .bzip2Profile, payload: payload,
-                params: StdKitParameterSpec.scalarParams(
+            return (
+                .bzip2Profile,
+                StdKitParameterSpec.scalarParams(
                     family: StdKitParameterFamily.bzip2,
                     [(StdKitBzip2Parameter.blockSize, inputs.bzip2.blockSize)],
                     excluding: nil,
                 ),
-                usesPlanningBound: bound, resourceLimit: limit,
             )
 
-        case .zlib:
-            return StdKitCallPlan.write(
-                .zlibProfile, payload: payload, usesPlanningBound: bound, resourceLimit: limit,
-            )
+        case .delta:
+            return (.deltaProfile, [StdKitParameterSpec.deltaDistanceParam(inputs.delta.distance)])
+
+        case .flate:
+            return (.deflateProfile, StdKitParameterSpec.deflateParams(inputs.flate))
 
         case .lz4:
-            return StdKitCallPlan.write(
-                .lz4Profile, payload: payload,
-                params: StdKitParameterSpec.scalarParams(
+            return (
+                .lz4Profile,
+                StdKitParameterSpec.scalarParams(
                     family: StdKitParameterFamily.lz4,
                     [
                         (StdKitLz4Parameter.blockSize, inputs.lz4.blockSize),
@@ -184,40 +211,48 @@ extension StdKitClient {
                     ],
                     excluding: nil,
                 ),
-                usesPlanningBound: bound, resourceLimit: limit,
             )
 
-        case .brotli:
-            return StdKitCallPlan.write(
-                .brotliProfile, payload: payload, params: StdKitParameterSpec.brotliParams(inputs.brotli),
-                usesPlanningBound: bound, resourceLimit: limit,
+        case .lzma:
+            return (
+                .lzmaFileProfile,
+                [StdKitParameterSpec.dictionaryParam(effectiveDictionary(inputs.lzma.dictionary, payload: payload))]
+                    + StdKitParameterSpec.lzmaCompressionParams(inputs.lzma),
             )
 
-        case .ppmd:
-            return StdKitCallPlan.write(
-                .ppmdProfile, payload: payload, params: StdKitParameterSpec.ppmdParams(inputs.ppmd),
-                usesPlanningBound: false, resourceLimit: limit,
-            )
-
-        case .delta:
-            return StdKitCallPlan.write(
-                .deltaProfile, payload: payload, params: [StdKitParameterSpec.deltaDistanceParam(inputs.delta.distance)],
-                usesPlanningBound: false, resourceLimit: limit,
-            )
-
-        case .bcj:
-            return StdKitCallPlan.write(
-                .bcjProfile, payload: payload, params: StdKitParameterSpec.bcjParams(inputs.bcj),
-                usesPlanningBound: false, resourceLimit: limit,
+        case .lzma2:
+            return (
+                .lzma2Profile,
+                [StdKitParameterSpec.dictionaryParam(effectiveDictionary(inputs.lzma.dictionary, payload: payload))]
+                    + StdKitParameterSpec.lzmaCompressionParams(inputs.lzma),
             )
 
         case .lzo:
-            return StdKitCallPlan.write(
-                .lzoProfile, payload: payload, usesPlanningBound: bound, resourceLimit: limit,
+            return (.lzoProfile, [])
+
+        case .ppmd:
+            return (.ppmdProfile, StdKitParameterSpec.ppmdParams(inputs.ppmd))
+
+        case .xz:
+            return (
+                .xzProfile,
+                [StdKitParameterSpec.dictionaryParam(effectiveDictionary(inputs.lzma.dictionary, payload: payload))]
+                    + StdKitParameterSpec.xzParams(inputs.xz)
+                    + StdKitParameterSpec.lzmaCompressionParams(inputs.lzma),
             )
 
-        case .bcj2:
-            throw StdKitError.unsupportedOperation("The bcj2 profile decodes only; encode has no verb.")
+        case .zlib:
+            return (.zlibProfile, [])
+
+        case .zstd:
+            if let frameSize = inputs.zstd.seekableFrameSize {
+                return (.zstdSeekableProfile, StdKitParameterSpec.seekableFrameSizeParam(frameSize).map { [$0] } ?? [])
+            }
+            return (
+                .zstdProfile,
+                [StdKitParameterSpec.windowParam(effectiveWindow(inputs.zstd.window, payload: payload))]
+                    + StdKitParameterSpec.zstdParams(inputs.zstd),
+            )
         }
     }
 
@@ -246,86 +281,61 @@ extension StdKitClient {
         options: StdKitDecompressionOptions,
         resourceLimit: UInt64,
     ) -> StdKitCallPlan {
-        let params = decodeParams(codec.decodeSurface, options)
+        if codec == .zstd, isSeekableStream(payload) {
+            return StdKitCallPlan.read(.zstdSeekableProfile, payload: payload, resourceLimit: resourceLimit)
+        }
+        return StdKitCallPlan.read(
+            decodeProfile(codec, container: container),
+            payload: payload,
+            params: decodeParams(codec.decodeSurface, options),
+            resourceLimit: resourceLimit,
+            usesPlanningBound: codec.plansDecodeOutput,
+        )
+    }
+
+    private static func decodeProfile(_ codec: StdKitCompressionCodec, container: String?) -> StdKitID {
         switch codec {
-        case .flate:
-            let matched = StdKitFlateContainer(rawValue: container ?? "") ?? .raw
-            return StdKitCallPlan.read(
-                matched.decodeProfile, payload: payload, params: params, resourceLimit: resourceLimit,
-            )
-
-        case .zstd:
-            if isSeekableStream(payload) {
-                return StdKitCallPlan.read(
-                    .zstdSeekableProfile, payload: payload, resourceLimit: resourceLimit,
-                )
-            }
-            return StdKitCallPlan.read(
-                .zstdProfile, payload: payload, params: params, resourceLimit: resourceLimit,
-            )
-
-        case .lzma:
-            return StdKitCallPlan.read(
-                .lzmaFileProfile, payload: payload, params: params, resourceLimit: resourceLimit,
-            )
-
-        case .xz:
-            return StdKitCallPlan.read(
-                .xzProfile, payload: payload, params: params, resourceLimit: resourceLimit,
-            )
-
-        case .lzma2:
-            return StdKitCallPlan.read(
-                .lzma2Profile, payload: payload, params: params, resourceLimit: resourceLimit,
-            )
-
-        case .bzip2:
-            return StdKitCallPlan.read(
-                .bzip2Profile, payload: payload, params: params, resourceLimit: resourceLimit,
-            )
-
-        case .zlib:
-            return StdKitCallPlan.read(
-                .zlibProfile, payload: payload, params: params, resourceLimit: resourceLimit,
-            )
-
-        case .lz4:
-            return StdKitCallPlan.read(
-                .lz4Profile, payload: payload, params: params, resourceLimit: resourceLimit,
-            )
-
-        case .brotli:
-            return StdKitCallPlan.read(
-                .brotliProfile, payload: payload, params: params, resourceLimit: resourceLimit,
-            )
-
-        case .lzo:
-            return StdKitCallPlan.read(
-                .lzoProfile, payload: payload, params: params, resourceLimit: resourceLimit,
-            )
-
-        case .ppmd:
-            return StdKitCallPlan.read(
-                .ppmdProfile, payload: payload, params: params, resourceLimit: resourceLimit,
-            )
-
-        case .delta:
-            return StdKitCallPlan.read(
-                .deltaProfile, payload: payload, params: params, resourceLimit: resourceLimit,
-                usesPlanningBound: false,
-            )
-
         case .bcj:
-            return StdKitCallPlan.read(
-                .bcjProfile, payload: payload, params: params, resourceLimit: resourceLimit,
-                usesPlanningBound: false,
-            )
+            .bcjProfile
 
         case .bcj2:
-            return StdKitCallPlan.read(
-                .bcj2Profile, payload: payload, params: params, resourceLimit: resourceLimit,
-                usesPlanningBound: false,
-            )
+            .bcj2Profile
+
+        case .brotli:
+            .brotliProfile
+
+        case .bzip2:
+            .bzip2Profile
+
+        case .delta:
+            .deltaProfile
+
+        case .flate:
+            (StdKitFlateContainer(rawValue: container ?? "") ?? .raw).decodeProfile
+
+        case .lz4:
+            .lz4Profile
+
+        case .lzma:
+            .lzmaFileProfile
+
+        case .lzma2:
+            .lzma2Profile
+
+        case .lzo:
+            .lzoProfile
+
+        case .ppmd:
+            .ppmdProfile
+
+        case .xz:
+            .xzProfile
+
+        case .zlib:
+            .zlibProfile
+
+        case .zstd:
+            .zstdProfile
         }
     }
 
@@ -506,6 +516,54 @@ extension StdKitClient {
             container: codec.container?.rawValue,
             options: decompression,
             resourceLimit: resourceLimit,
+            execution: execution,
+        )
+    }
+}
+
+extension StdKitClient {
+    public func digest(
+        _ algorithm: StdKitDigestAlgorithm,
+        of payload: Data,
+        key: String? = nil,
+        execution: StdKitExecutionPreferences,
+    ) throws -> Data {
+        let secret = key ?? ""
+        guard !algorithm.requiresKey || !secret.isEmpty else {
+            throw StdKitError.invalidCall("The HMAC-SHA-256 digest needs a key.")
+        }
+        guard secret.count <= StdKitEncryptionOptions.maxPasswordLength else {
+            throw StdKitError.invalidCall(
+                "The key exceeds \(StdKitEncryptionOptions.maxPasswordLength) characters.",
+            )
+        }
+
+        var plan = StdKitCallPlan(
+            operation: .write,
+            profile: algorithm.profile,
+            targetCommand: nil,
+            source: .bytes(payload),
+            params: [],
+            usesPlanningBound: false,
+        )
+        defer { plan.zeroizeSecrets() }
+
+        if algorithm.requiresKey {
+            plan.params = [
+                .bytes(.init(
+                    family: StdKitParameterFamily.crypto,
+                    ordinal: StdKitCryptoParameter.password,
+                    data: Data(secret.utf8),
+                    commands: StdKitCommandMask.all,
+                    direction: .in,
+                )),
+            ]
+        }
+
+        return try unsafe Envelope.runDigest(
+            plan: plan,
+            digestByteCount: algorithm.digestByteCount,
+            context: "\(algorithm.rawValue) digest",
             execution: execution,
         )
     }

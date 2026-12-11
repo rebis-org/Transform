@@ -1,5 +1,7 @@
 public import Foundation
+import Backend
 import Macros
+import Substrate
 
 public enum SpotlightScope: Int, CaseIterable, Sendable {
     case all = 0
@@ -97,6 +99,40 @@ public struct SpotlightRow: Identifiable, Equatable, Sendable {
     public var subject: SpotlightSubject
 }
 
+public struct SpotlightUsage: @unchecked Sendable {
+    public static let shared = Self(defaults: Transport.sharedDefaults)
+
+    private static let key = "dev.rebis.transform.spotlight.usage"
+    private static let decay = 0.9
+    private static let prune = 0.01
+
+    private let defaults: UserDefaults?
+    private let scores: Locked<[String: Double]>
+
+    public init(defaults: UserDefaults?) {
+        let defaults = defaults ?? Transport.sharedDefaults
+        self.defaults = defaults
+        let stored = (defaults?.dictionary(forKey: Self.key) as? [String: Double]) ?? [:]
+        scores = Locked(stored.filter { $0.value.isFinite && $0.value > 0 })
+    }
+
+    public func snapshot() -> [String: Double] {
+        scores.withLock { $0 }
+    }
+
+    public func record(_ id: String) {
+        guard !id.isEmpty else { return }
+
+        let updated = scores.withLock { held -> [String: Double] in
+            var next = held.mapValues { $0 * Self.decay }.filter { $0.value > Self.prune }
+            next[id, default: 0] += 1
+            held = next
+            return next
+        }
+        defaults?.set(updated, forKey: Self.key)
+    }
+}
+
 package enum SpotlightGrouping {
     @MemberwiseInit(access: "package")
     package struct Run: Equatable, Sendable {
@@ -124,17 +160,19 @@ package enum SpotlightRanking {
         _ rows: [SpotlightRow],
         scope: SpotlightScope,
         matcher: BrowserSearchMatcher,
+        boosts: [String: Double] = [:],
     ) -> [SpotlightRow] {
         let visible = scoped(rows, scope: scope)
         guard !matcher.isEmpty else { return blankList(visible.map(\.element), scope: scope) }
 
-        return assemble(visible, table: matcher.scores(for: visible.flatMap(\.element.terms)))
+        return assemble(visible, table: matcher.scores(for: visible.flatMap(\.element.terms)), boosts: boosts)
     }
 
     package static func rank(
         _ rows: [SpotlightRow],
         scope: SpotlightScope,
         matcher: BrowserSearchMatcher,
+        boosts: [String: Double] = [:],
     ) async -> [SpotlightRow] {
         let visible = scoped(rows, scope: scope)
         guard !matcher.isEmpty else { return blankList(visible.map(\.element), scope: scope) }
@@ -143,7 +181,7 @@ package enum SpotlightRanking {
 
         guard !table.isEmpty else { return [] }
 
-        return assemble(visible, table: table)
+        return assemble(visible, table: table, boosts: boosts)
     }
 
     private static func scoped(
@@ -156,6 +194,7 @@ package enum SpotlightRanking {
     private static func assemble(
         _ visible: [(offset: Int, element: SpotlightRow)],
         table: [Double?],
+        boosts: [String: Double],
     ) -> [SpotlightRow] {
         var offset = 0
         var ranked: [Ranked] = []
@@ -172,7 +211,13 @@ package enum SpotlightRanking {
             }
             guard let score = best else { continue }
 
-            ranked.append(Ranked(order: order, kind: entry.element.kind, score: score))
+            let usage = entry.element.kind == .command ? (boosts[entry.element.id] ?? 0) : 0
+            let normalized = usage / (usage + 1)
+            ranked.append(Ranked(
+                order: order,
+                kind: entry.element.kind,
+                score: score * (1 + 0.5 * normalized),
+            ))
         }
 
         ranked.sort { lhs, rhs in

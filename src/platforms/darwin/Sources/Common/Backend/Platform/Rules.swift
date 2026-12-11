@@ -3,6 +3,47 @@ internal import kernel
 import Macros
 import Substrate
 
+private enum RuleLimits {
+    static let patternLength = Int(KERNEL_EXCLUSION_MAX_PATTERN)
+    static let ruleCount = Int(KERNEL_EXCLUSION_SET_MAX_RULES)
+}
+
+private struct KernelBox<Record: Sendable>: Sendable {
+    private let storage: [Record]
+
+    init(_ record: Record) {
+        storage = [record]
+    }
+
+    @unsafe func withUnsafePointer<Result>(_ body: (UnsafePointer<Record>) -> Result) -> Result {
+        storage.withUnsafeBufferPointer { buffer in
+            guard let base = buffer.baseAddress else {
+                preconditionFailure("A one-element box always has storage.")
+            }
+
+            return unsafe body(base)
+        }
+    }
+}
+
+// GENERATED from src/common/pipeline/sources/rules/exclusions.pkl.
+
+enum RulePresets {
+    static let macOSRules: [Exclusions.Rule] = [
+        Exclusions.Rule(name: "DS_Store files", pattern: #"(^|/)\.DS_Store$"#),
+        Exclusions.Rule(name: "macOS resource-fork directory", pattern: #"^__MACOSX(/|$)"#),
+        Exclusions.Rule(name: "AppleDouble directory", pattern: #"(^|/)\.AppleDouble(/|$)"#),
+        Exclusions.Rule(name: "Spotlight index", pattern: #"(^|/)\.Spotlight-V100(/|$)"#),
+        Exclusions.Rule(name: "Trash on volumes", pattern: #"(^|/)\.Trashes(/|$)"#),
+        Exclusions.Rule(name: "FSEvents database", pattern: #"(^|/)\.fseventsd(/|$)"#),
+        Exclusions.Rule(name: "Temporary items", pattern: #"(^|/)\.TemporaryItems(/|$)"#),
+        Exclusions.Rule(name: "Document revisions", pattern: #"(^|/)\.DocumentRevisions-V100(/|$)"#),
+        Exclusions.Rule(name: "APDisk metadata", pattern: #"(^|/)\.apdisk$"#),
+        Exclusions.Rule(name: "Volume icon", pattern: #"(^|/)\.VolumeIcon\.icns$"#),
+        Exclusions.Rule(name: "Custom folder icon", pattern: #"(^|/)Icon\r$"#),
+    ]
+}
+
 public enum Rules {
     @MemberwiseInit
     public struct Rule: Codable, Sendable, Equatable, Identifiable {
@@ -168,7 +209,6 @@ public enum Exclusions {
     public typealias Rule = Rules.Rule
 
     public static let maxPatternLength = RuleLimits.patternLength
-    public static let maxRuleCount = RuleLimits.ruleCount
 
     @MemberwiseInit
     public struct Token: Codable, Sendable, Equatable, Identifiable {
@@ -273,7 +313,7 @@ public enum Exclusions {
         kind: Rule.Kind = .regex,
         tokens: [String] = TokenPolicy.builtInTokens.filter(\.isEnabled).map(\.token),
         atoms: [Rules.Atom] = [],
-    ) -> (any Error)? {
+    ) -> any Error? {
         if let token = tokens.first(where: { !$0.isEmpty && pattern.contains($0) }) {
             return PatternError.unsafeToken(token)
         }
@@ -300,12 +340,12 @@ public enum Exclusions {
         if error is Rules.AtomError { return .blocking }
         guard let patternError = error as? PatternError else { return .warning }
 
-        switch patternError {
+        return switch patternError {
         case .unsafeToken:
-            return .advisory
+            .advisory
 
         case .invalidPattern:
-            return .blocking
+            .blocking
         }
     }
 

@@ -5,6 +5,12 @@ public import Shared
 import Macros
 import Substrate
 
+#if canImport(AppKit)
+    package import SwiftUI
+    import AppKit
+    import Design
+#endif
+
 enum ChecksumReference {
     @MemberwiseEquatable
     struct Verdict: Equatable {
@@ -24,38 +30,11 @@ enum ChecksumReference {
         if value.lowercased().hasPrefix("0x") {
             value = String(value.dropFirst(2))
         }
-        value = strippingSeparators(value)
-        guard !value.isEmpty, isHex(value) else { return nil }
+        let separators: Set<Character> = [":", "-", " "]
+        value = String(value.filter { !separators.contains($0) })
+        guard !value.isEmpty, value.utf8.allSatisfy(isHexByte) else { return nil }
 
         return value.lowercased()
-    }
-
-    private static func strippingSeparators(_ value: String) -> String {
-        if #available(macOS 26, iOS 26, *) {
-            let span = value.utf8Span.span
-            var bytes: [UInt8] = []
-            bytes.reserveCapacity(span.count)
-            for index in span.indices {
-                let byte = span[index]
-                if byte != 0x3A, byte != 0x2D, byte != 0x20 {
-                    bytes.append(byte)
-                }
-            }
-            return String(decoding: bytes, as: UTF8.self)
-        }
-        let separators: Set<Character> = [":", "-", " "]
-        return String(value.filter { !separators.contains($0) })
-    }
-
-    private static func isHex(_ value: String) -> Bool {
-        if #available(macOS 26, iOS 26, *) {
-            let span = value.utf8Span.span
-            for index in span.indices where !isHexByte(span[index]) {
-                return false
-            }
-            return true
-        }
-        return value.utf8.allSatisfy(isHexByte)
     }
 
     private static func isHexByte(_ byte: UInt8) -> Bool {
@@ -260,3 +239,140 @@ public final class ChecksumModel: Identifiable {
         }
     }
 }
+
+#if canImport(AppKit)
+    @MemberwiseInit
+    package struct ChecksumSheet: View {
+        @Bindable package var model: ChecksumModel
+        let onDismiss: () -> Void
+
+        package var body: some View {
+            SheetFrame(
+                title: #localized("checksum.title"),
+                subject: model.fileURL?.lastPathComponent,
+                primaryTitle: #localized("checksum.compute"),
+                isPrimaryEnabled: model.canRun,
+                onPrimary: { model.run() },
+                onCancel: {
+                    model.dismiss()
+                    onDismiss()
+                },
+            ) {
+                EmptyView()
+            } content: {
+                fileSection
+                digestSection
+                keySection
+                referenceSection
+            }
+            .modifier(Sizing(width: Dimensions.OperationSheet.width))
+            .accessibilityIdentifier("checksum.root")
+        }
+
+        private var fileSection: some View {
+            Section {
+                ValueRow {
+                    Text(verbatim: model.fileURL?.lastPathComponent ?? #localized("checksum.file"))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                } caption: {
+                    if let path = model.fileURL?.path {
+                        Text(verbatim: path)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                } trailing: {
+                    Button(#localized("checksum.chooseFile")) {
+                        model.chooseFile()
+                    }
+                    .accessibilityIdentifier("checksum.file.choose")
+                }
+                .accessibilityIdentifier("checksum.file")
+            }
+        }
+
+        private var digestSection: some View {
+            Section {
+                ForEach(model.algorithms) { algorithm in
+                    LabeledContent(algorithm.displayName) {
+                        digestValue(algorithm)
+                    }
+                    .accessibilityIdentifier("checksum.digest.\(algorithm.rawValue)")
+                }
+            }
+        }
+
+        private func digestValue(_ algorithm: StdKitDigestAlgorithm) -> some View {
+            HStack(spacing: Dimensions.Layout.base) {
+                Text(verbatim: model.results[algorithm] ?? "—")
+                    .font(.system(.body, design: .monospaced))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+
+                Button {
+                    copy(model.results[algorithm] ?? "")
+                } label: {
+                    Image(systemName: "doc.on.doc")
+                }
+                .buttonStyle(.borderless)
+                .disabled(model.results[algorithm] == nil)
+                .accessibilityLabel(#localized("command.copy"))
+                .accessibilityIdentifier("checksum.copy.\(algorithm.rawValue)")
+            }
+        }
+
+        private var keySection: some View {
+            Section {
+                SecureField(#localized("checksum.hmacKey"), text: $model.key)
+                    .accessibilityIdentifier("checksum.hmacKey")
+
+                if model.showsKeyError {
+                    Text(#localized("checksum.keyTooLong", StdKitEncryptionOptions.maxPasswordLength))
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("checksum.keyError")
+                }
+            } footer: {
+                Text(#localized("checksum.hmacKeyHint"))
+            }
+        }
+
+        private var referenceSection: some View {
+            Section {
+                TextField(#localized("checksum.reference"), text: $model.reference)
+                    .accessibilityIdentifier("checksum.reference")
+
+                if model.hasInvalidReference {
+                    Text(#localized("checksum.referenceInvalid"))
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("checksum.referenceInvalid")
+                }
+
+                if let verdict = model.referenceVerdict {
+                    Text(
+                        verdict.matches
+                            ? #localized("checksum.match", verdict.algorithm.displayName)
+                            : #localized("checksum.mismatch", verdict.algorithm.displayName),
+                    )
+                    .accessibilityIdentifier("checksum.verdict")
+                }
+
+                if let failure = model.failure {
+                    Text(failure.message)
+                        .foregroundStyle(Palette.destructive)
+                        .accessibilityIdentifier("checksum.error")
+                }
+            } footer: {
+                Text(#localized("checksum.referenceHint"))
+            }
+        }
+
+        private func copy(_ value: String) {
+            guard !value.isEmpty else { return }
+
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setString(value, forType: .string)
+        }
+    }
+#endif

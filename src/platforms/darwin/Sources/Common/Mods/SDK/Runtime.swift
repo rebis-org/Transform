@@ -1,4 +1,33 @@
 public import Foundation
+import Macros
+
+public protocol HostTransport {
+    func call(_ method: String, _ payload: Data) -> Data
+}
+
+@MemberwiseInit
+public struct Host {
+    public let transport: any HostTransport
+
+    public func call(_ method: String, _ payload: Data = Data()) -> Data {
+        transport.call(method, payload)
+    }
+}
+
+public protocol Mod: Sendable {}
+
+public protocol RulesProvider: Mod {
+    static func rules() -> [Rule]
+}
+
+public protocol ListingProvider: Mod {
+    static func project(_ listing: Listing) -> [Decision]
+}
+
+public protocol UIProvider: Mod {
+    static func render() -> [Node]
+    static func event(action: String, isOn: Bool) -> [Node]
+}
 
 public enum PackedPointer {
     private static let layout: (pointer: Int64, length: Int64) = {
@@ -153,45 +182,39 @@ public enum GuestRuntime {
         case .rulesList:
             guard let provider = mod as? any RulesProvider.Type else { return Data() }
 
-            return (try? JSONEncoder().encode(RulesEnvelope(rules: provider.rules()))) ?? Data()
+            return Wire.answer("rules", provider.rules())
 
         case .listingProject:
             guard let provider = mod as? any ListingProvider.Type,
-                  let listing = try? JSONDecoder().decode(Listing.self, from: payload) else {
-                return Data()
-            }
+                  let listing = Wire.decode(Listing.self, payload) else { return Data() }
 
-            return (try? JSONEncoder().encode(DecisionsEnvelope(decisions: provider.project(listing)))) ?? Data()
+            return Wire.answer("decisions", provider.project(listing))
 
         case .uiRender:
             guard let provider = mod as? any UIProvider.Type else { return Data() }
 
-            return (try? JSONEncoder().encode(NodesEnvelope(nodes: provider.render()))) ?? Data()
+            return Wire.answer("nodes", provider.render())
 
         case .uiEvent:
             guard let provider = mod as? any UIProvider.Type,
-                  let event = try? JSONDecoder().decode(EventEnvelope.self, from: payload) else {
-                return Data()
-            }
+                  let event = Wire.decode(UIEvent.self, payload) else { return Data() }
 
-            return (try? JSONEncoder().encode(NodesEnvelope(nodes: provider.event(action: event.action, isOn: event.isOn)))) ?? Data()
+            return Wire.answer("nodes", provider.event(action: event.action, isOn: event.isOn))
         }
     }
 }
 
-private struct RulesEnvelope: Encodable {
-    let rules: [Rule]
+private enum Wire {
+    static func decode<Value: Decodable>(_ type: Value.Type, _ payload: Data) -> Value? {
+        try? JSONDecoder().decode(type, from: payload)
+    }
+
+    static func answer(_ key: String, _ value: some Encodable) -> Data {
+        (try? JSONEncoder().encode([key: value])) ?? Data()
+    }
 }
 
-private struct DecisionsEnvelope: Encodable {
-    let decisions: [Decision]
-}
-
-private struct NodesEnvelope: Encodable {
-    let nodes: [Node]
-}
-
-private struct EventEnvelope: Decodable {
+private struct UIEvent: Decodable {
     let action: String
     let isOn: Bool
 }
@@ -215,9 +238,9 @@ private struct EventEnvelope: Decodable {
             let capability = Array((parts.first ?? "").utf8)
             let name = Array((parts.count > 1 ? parts[1] : "").utf8)
             let bytes = [UInt8](payload)
-            guard let capabilityPointer = copy(capability),
-                  let namePointer = copy(name),
-                  let payloadPointer = copy(bytes) else { return Data() }
+            guard let capabilityPointer = GuestRuntime.copy(capability), capabilityPointer != 0,
+                  let namePointer = GuestRuntime.copy(name), namePointer != 0,
+                  let payloadPointer = GuestRuntime.copy(bytes), payloadPointer != 0 else { return Data() }
 
             let packed = transformHostCall(
                 capabilityPointer, Int32(capability.count),
@@ -230,12 +253,6 @@ private struct EventEnvelope: Decodable {
                   let result = slice.read(offset: 0, length: Int(length)) else { return Data() }
 
             return Data(result)
-        }
-
-        private func copy(_ bytes: [UInt8]) -> Int32? {
-            guard let pointer = GuestRuntime.copy(bytes), pointer != 0 else { return nil }
-
-            return pointer
         }
     }
 #endif

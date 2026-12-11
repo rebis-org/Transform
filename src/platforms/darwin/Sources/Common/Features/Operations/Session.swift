@@ -6,6 +6,250 @@ public import Shared
 import Macros
 import Substrate
 
+@MemberwiseInit
+@MemberwiseEquatable
+public struct OperationState: Equatable, Sendable {
+    public var capabilities: Capabilities
+    public var sources: [URL] = []
+    public var format: Format?
+    public var options: ArchiveOperationOptions
+    public var destination: URL?
+    public var encryption: ArchiveEncryption?
+    public var capacity: VolumeCapacity?
+    public var notice: OperationNotice?
+    public var errors: ErrorQueue = .init()
+    public var terminalOutcome: OperationOutcome?
+    public var configurationID: UUID?
+
+    var pending: TaskProgressSnapshot?
+    var lastAppliedPhase: TaskPhase?
+    var starting: Bool = false
+}
+
+extension ArchiveOperationOptions {
+    var credential: String? {
+        let value = zipExtraction.password ?? encryption?.password
+        return value?.isEmpty == false ? value : nil
+    }
+}
+
+public enum OperationTransition {
+    public static func updateCapabilities(_ matrix: Capabilities, kind: OperationKind, _ state: inout OperationState) {
+        state.capabilities = matrix
+        state.notice = gateNotice(kind, state)
+    }
+
+    public static func setSources(_ urls: [URL], kind: OperationKind, _ state: inout OperationState) {
+        let isRunning = state.pending?.phase == .running
+        guard !isRunning, !state.starting, !urls.isEmpty else { return }
+
+        let selected = kind.limited(urls)
+        if selected.contains(where: { !kind.acceptsDirectories && WriteScope.isDirectory($0) }) {
+            state.sources = []
+            state.destination = nil
+            state.encryption = nil
+            state.capacity = nil
+            state.notice = .directoryRejected(kind)
+            return
+        }
+        state.sources = selected
+        if kind.detectsFormat {
+            state.format = selected.first.flatMap(Format.init(url:))
+        }
+        state.destination = nil
+        state.encryption = nil
+        state.capacity = nil
+        state.notice = gateNotice(kind, state)
+    }
+
+    public static func requiresPassword(_ state: borrowing OperationState) -> Bool {
+        guard state.encryption?.isEncrypted == true else { return false }
+
+        return state.options.credential == nil
+    }
+
+    public static func showsPassword(_ state: borrowing OperationState) -> Bool {
+        guard state.encryption == .clear else { return true }
+
+        return state.options.credential != nil
+    }
+
+    public static func offersSubset(_ state: borrowing OperationState) -> Bool {
+        guard case .encrypted(readableEntries: true) = state.encryption else { return false }
+
+        return requiresPassword(state)
+    }
+
+    public static func setDestination(_ url: URL?, _ state: inout OperationState) {
+        let isRunning = state.pending?.phase == .running
+        guard !isRunning, !state.starting, let url else { return }
+
+        state.destination = url
+        state.capacity = nil
+    }
+
+    public static func requestDestinationThenRun(_ url: URL?, kind: OperationKind, _ state: inout OperationState) {
+        guard let url else { return }
+
+        state.destination = url
+        if kind.form.reportsCapacity {
+            state.capacity = nil
+        }
+    }
+
+    public static func applyTaskSnapshot(
+        _ snapshot: consuming TaskProgressSnapshot,
+        kind: OperationKind,
+        _ state: inout OperationState,
+    ) {
+        let phase = snapshot.phase
+        let detail = snapshot.detail
+        let previousPhase = state.lastAppliedPhase
+        state.lastAppliedPhase = phase
+        state.pending = snapshot
+
+        if phase.isTerminal {
+            state.terminalOutcome = nil
+        }
+
+        guard previousPhase != phase else { return }
+
+        switch phase {
+        case .completed, .warning:
+            state.notice = .completed(kind, output: detail)
+            state.terminalOutcome = .completed
+
+        case .failed:
+            state.errors.present(OperationError(
+                title: #localized("common.operationFailed"),
+                message: detail ?? "",
+            ))
+            state.terminalOutcome = .failed
+
+        case .suspended:
+            state.terminalOutcome = .suspended
+
+        case .canceled:
+            state.notice = .canceled
+
+        default:
+            break
+        }
+    }
+
+    public static func setCapacity(_ capacity: VolumeCapacity, _ state: inout OperationState) {
+        state.capacity = capacity
+    }
+
+    public static func beginRun(_ state: inout OperationState) {
+        state.starting = true
+        state.lastAppliedPhase = nil
+        state.terminalOutcome = nil
+    }
+
+    public static func endRun(_ state: inout OperationState) {
+        state.starting = false
+    }
+
+    public static func presentError(_ error: OperationError, _ state: inout OperationState) {
+        state.errors.present(error)
+    }
+
+    public static func dismissError(_ state: inout OperationState) {
+        state.errors.dismiss()
+    }
+
+    public enum RunBlocker: Equatable {
+        case missingSource
+        case gate
+        case needsDestination
+    }
+
+    public static func runBlocker(_ kind: OperationKind, _ state: borrowing OperationState) -> RunBlocker? {
+        guard !state.sources.isEmpty, state.format != nil else { return .missingSource }
+
+        if gateReason(kind, state) != nil { return .gate }
+        if state.destination == nil { return .needsDestination }
+        return nil
+    }
+
+    public static func noteRunRequested(_ state: inout OperationState) {
+        state.notice = nil
+        state.lastAppliedPhase = nil
+        state.terminalOutcome = nil
+    }
+
+    static func gateReason(_ kind: OperationKind, _ state: borrowing OperationState) -> Capabilities.GateReason? {
+        guard let format = state.format else { return nil }
+
+        return state.capabilities.gate(kind.workflow, format)
+    }
+
+    public static func gateNotice(_ kind: OperationKind, _ state: borrowing OperationState) -> OperationNotice? {
+        guard let format = state.format, let reason = state.capabilities.gate(kind.workflow, format) else { return nil }
+
+        return switch reason {
+        case .unsupportedFormat:
+            .gateUnavailable(kind)
+
+        case let .singleFileWorkflow(workflow):
+            .singleFileFormat(workflow)
+
+        case let .note(note):
+            .capabilityNote(note)
+        }
+    }
+}
+
+@MemberwiseInit
+@MemberwiseEquatable
+public struct ExtensionFlow: Sendable, Equatable {
+    public let presentation: OperationPresentation
+    public let sourceBatches: [[URL]]
+    public let destination: URL?
+    public let runsAutomatically: Bool
+}
+
+extension ExtensionFlow {
+    public static func flows(for request: ActionExtensionRequest) -> [ExtensionFlow] {
+        guard let presentation = OperationPresentation(rawValue: request.action.rawValue),
+              presentation != .browserExtension
+        else { return [] }
+
+        let batches = presentation == .archive
+            ? [request.resolvedSourceURLs]
+            : request.resolvedSourceURLs.map { [$0] }
+        return batches.map { batch in
+            ExtensionFlow(
+                presentation: presentation,
+                sourceBatches: [batch],
+                destination: request.resolvedDestinationURL,
+                runsAutomatically: true,
+            )
+        }
+    }
+
+    public static func nextInstallable(
+        in queue: inout [ExtensionFlow],
+        occupied: Set<OperationKind>,
+    ) -> ExtensionFlow? {
+        while let flow = queue.first {
+            let sources = flow.sourceBatches.flatMap(\.self)
+            guard !sources.isEmpty else {
+                queue.removeFirst()
+                continue
+            }
+
+            if let kind = flow.presentation.operationKind, occupied.contains(kind) {
+                return nil
+            }
+            queue.removeFirst()
+            return flow
+        }
+        return nil
+    }
+}
+
 @Observable
 @MainActor
 public final class OperationModel {
@@ -93,7 +337,7 @@ public final class OperationModel {
     }
 
     private func settingsRulesDidChange() {
-        guard kind == .unarchive else { return }
+        guard kind.form.probesEncryption else { return }
 
         probeEncryption()
     }
@@ -162,7 +406,7 @@ public final class OperationModel {
 
             let previousExclusions = state.options.additionalExclusions
             state.options = newValue
-            if kind == .unarchive, previousExclusions != newValue.additionalExclusions {
+            if kind.form.probesEncryption, previousExclusions != newValue.additionalExclusions {
                 probeEncryption()
             }
             if let id = state.configurationID,
@@ -197,7 +441,7 @@ public final class OperationModel {
         state.configurationID = resolution.selection.configurationID
         state.options = resolution.options
         state.format = resolution.format
-        if kind == .unarchive {
+        if kind.form.probesEncryption {
             probeEncryption()
         }
     }
@@ -267,7 +511,7 @@ public final class OperationModel {
     public func setDestination(_ url: URL?) {
         let url = fileDestination(from: url)
         OperationTransition.setDestination(url, &state)
-        guard let url, kind == .unarchive else { return }
+        guard let url, kind.form.reportsCapacity else { return }
 
         reportCapacity(url)
     }
@@ -276,7 +520,7 @@ public final class OperationModel {
         OperationTransition.requestDestinationThenRun(fileDestination(from: url), kind: kind, &state)
         guard let url else { return }
 
-        if kind == .unarchive {
+        if kind.form.reportsCapacity {
             reportCapacity(url)
         }
         run()
@@ -433,7 +677,7 @@ public final class OperationModel {
     private func probeEncryption() {
         probeGeneration &+= 1
         state.encryption = nil
-        guard kind == .unarchive,
+        guard kind.form.probesEncryption,
               let source = state.sources.first,
               let format = state.format,
               format.supportsPassword
@@ -502,30 +746,28 @@ public final class OperationModel {
     }
 
     var suggestedDestinationName: String? {
+        let plan = kind.form.destination
+        guard let base = plan.base else { return nil }
+
         let source = state.sources.first
-        let stripped = source.map { $0.deletingPathExtension().lastPathComponent }
-        let naming = settings.finderExtension.archiveNameFormat
-        return switch kind.form.naming {
-        case .archive:
-            naming.name(stripped ?? #localized("sheet.archive"))
+        let candidate: String? = switch base {
+        case .sourceStem:
+            source.map { $0.deletingPathExtension().lastPathComponent }
 
-        case .compress:
-            naming.name(source?.lastPathComponent ?? #localized("sheet.archive"))
-
-        case .decompress:
-            stripped ?? #localized("operation.decompress.destinationPlaceholder")
-
-        case .directory:
-            nil
+        case .sourceFileName:
+            source?.lastPathComponent
         }
+        let fallback = plan.fallbackKey.map { Localization.resolve($0) } ?? ""
+        let name = candidate ?? fallback
+        return plan.stylesName ? settings.finderExtension.archiveNameFormat.name(name) : name
     }
 
     private var destinationExtension: String {
-        switch kind.form.naming {
-        case .archive, .compress:
-            format?.preferredExtension ?? "archive"
+        switch kind.form.destination.extensionPolicy {
+        case let .formatPreferred(fallback):
+            format?.preferredExtension ?? fallback
 
-        case .decompress, .directory:
+        case .asIs:
             ""
         }
     }
@@ -542,7 +784,7 @@ public final class OperationModel {
                presetWorkspace?.format(of: id) != newValue {
                 state.configurationID = nil
             }
-            if kind == .unarchive, previous != newValue {
+            if kind.form.probesEncryption, previous != newValue {
                 probeEncryption()
             }
         }
@@ -571,7 +813,7 @@ extension OperationModel: ErrorPresenting {
 }
 
 extension AppSettingsModel {
-    fileprivate func presetWorkspace(for presets: OperationForm.Presets) -> (any PresetWorkspace)? {
+    fileprivate func presetWorkspace(for presets: OperationForm.Presets) -> any PresetWorkspace? {
         switch presets {
         case .archive:
             archivePresetWorkspace

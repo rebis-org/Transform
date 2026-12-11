@@ -19,6 +19,7 @@ package enum OperationContainer {
         let width: CGFloat
         var maxHeight: CGFloat?
 
+        // periphery:ignore
         @State private var height: CGFloat = Dimensions.OperationSheet.height
 
         func body(content: Content) -> some View {
@@ -283,43 +284,6 @@ extension View {
 }
 
 @MemberwiseInit
-struct DestinationRow: View {
-    let title: String
-    let isChooseDisabled: Bool
-    @Bindable package var model: OperationModel
-
-    package var body: some View {
-        PathRow(
-            label: title,
-            path: model.state.destination?.path,
-            placeholder: #localized("sheet.destination.empty"),
-            isChooseDisabled: isChooseDisabled,
-        ) {
-            model.chooseDestination()
-        }
-        .equatable()
-    }
-}
-
-@MemberwiseInit
-struct SingleSourcePathRow: View {
-    @Bindable package var model: OperationModel
-    let title: String
-    let empty: String
-
-    package var body: some View {
-        PathRow(
-            label: title,
-            path: model.state.sources.first?.path,
-            placeholder: empty,
-        ) {
-            model.chooseSources()
-        }
-        .equatable()
-    }
-}
-
-@MemberwiseInit
 struct OperationRunningControls: View {
     @Bindable package var model: OperationModel
 
@@ -424,63 +388,6 @@ struct FormatPickerRow: View {
     }
 }
 
-@MemberwiseInit
-struct CompressionParametersSection: View {
-    @Bindable package var model: OperationModel
-
-    package var body: some View {
-        if model.kind == .compress || !model.configurations.isEmpty {
-            Section {
-                PresetChooser(model: model)
-
-                if model.kind == .compress {
-                    Toggle(
-                        #localized("options.usePlanningBound"),
-                        isOn: $model.options.usePlanningBound,
-                    )
-                }
-            } header: {
-                Text(#localized("options.generalParameters"))
-            }
-        }
-        CompressionOptionsEditor(
-            options: $model.options,
-            format: model.format,
-            locksStoredParameters: model.isConfigurationLocked,
-            inheritedRuleCount: model.inheritedRuleCount,
-        )
-    }
-}
-
-@MemberwiseInit
-struct DecompressionOptionsSection: View {
-    @Bindable package var model: OperationModel
-
-    package var body: some View {
-        Section {
-            SafetyLimitPicker(resourceLimit: $model.options.resourceLimit)
-        } header: {
-            Text(#localized(parameterHeaderKey))
-        }
-
-        if let surface = model.format?.decodeSurface, !surface.isEmpty {
-            Section {
-                DecodeParameterRows(
-                    options: $model.options.decompression,
-                    surface: surface,
-                    identifierPrefix: nil,
-                )
-            } header: {
-                Text(#localized("options.decodeParameters"))
-            }
-        }
-    }
-
-    private var parameterHeaderKey: String {
-        if model.format?.decodeSurface.isEmpty == false { "options.generalParameters" } else { "sheet.parameters" }
-    }
-}
-
 @MemberwiseInit(access: "package")
 package struct SavePresetButton: View {
     @Bindable package var model: OperationModel
@@ -557,6 +464,167 @@ struct PresetChooser: View {
     }
 }
 
+struct DecodeParametersSection: View {
+    let format: Format?
+    @Binding var options: StdKitDecompressionOptions
+
+    var body: some View {
+        if let surface = format?.decodeSurface, !surface.isEmpty {
+            Section {
+                DecodeParameterRows(
+                    options: $options,
+                    surface: surface,
+                    identifierPrefix: nil,
+                )
+            } header: {
+                Text(#localized("options.decodeParameters"))
+            }
+        }
+    }
+}
+
+@MemberwiseInit
+struct OperationOptionsEditor: View {
+    @Bindable private var model: OperationModel
+
+    var body: some View {
+        switch model.kind.form.options {
+        case .compression:
+            compression
+
+        case .extraction:
+            extraction
+
+        case .decompression:
+            decompression
+        }
+    }
+
+    @ContentBuilder private var compression: some View {
+        if model.kind.form.showsPlanningBound || !model.configurations.isEmpty {
+            Section {
+                PresetChooser(model: model)
+
+                if model.kind.form.showsPlanningBound {
+                    Toggle(
+                        #localized("options.usePlanningBound"),
+                        isOn: $model.options.usePlanningBound,
+                    )
+                }
+            } header: {
+                Text(#localized("options.generalParameters"))
+            }
+        }
+        CompressionOptionsEditor(
+            options: $model.options,
+            format: model.format,
+            locksStoredParameters: model.isConfigurationLocked,
+            inheritedRuleCount: model.inheritedRuleCount,
+        )
+    }
+
+    @ContentBuilder private var extraction: some View {
+        Section {
+            Toggle(
+                #localized("settings.archives.allowBackslashes"),
+                isOn: $model.options.zipExtraction.allowBackslashes,
+            )
+            .disabled(model.isConfigurationLocked)
+
+            StepperField(
+                title: #localized("options.stripComponents"),
+                value: stripComponents,
+                range: 0 ... 64,
+                step: 1,
+            )
+            .disabled(model.isConfigurationLocked)
+            .accessibilityIdentifier("operation.extract.stripComponents")
+
+            Toggle(
+                #localized("options.excludeEmptyTARDirectories"),
+                isOn: $model.options.tarExtraction.excludeEmptyDirectories,
+            )
+            .disabled(model.isConfigurationLocked)
+
+            Toggle(
+                #localized("options.ignoreTARModes"),
+                isOn: $model.options.tarExtraction.ignoreModes,
+            )
+            .disabled(model.isConfigurationLocked)
+
+            Toggle(
+                #localized("common.inheritQuarantineAttribute"),
+                isOn: $model.options.inheritsQuarantine,
+            )
+
+            SafetyLimitPicker(resourceLimit: $model.options.resourceLimit)
+        } header: {
+            Text(#localized(extractionHeaderKey))
+        }
+
+        DecodeParametersSection(format: model.format, options: $model.options.decompression)
+
+        if model.showsPassword {
+            Section {
+                PasswordSecureField(
+                    password: $model.options.password,
+                    warning: model.requiresPassword ? #localized("error.cryptoPasswordRequired") : nil,
+                )
+                if model.offersSubset {
+                    Toggle(
+                        #localized("options.skipEncryptedEntries"),
+                        isOn: skipsUnreadableEntries,
+                    )
+                    .accessibilityIdentifier("operation.extract.skipEncryptedEntries")
+                }
+            } header: {
+                Text(#localized("options.passwordParameters"))
+            }
+        }
+
+        ExclusionOptionsEditor(options: $model.options, inheritedRuleCount: model.inheritedRuleCount)
+    }
+
+    @ContentBuilder private var decompression: some View {
+        Section {
+            SafetyLimitPicker(resourceLimit: $model.options.resourceLimit)
+        } header: {
+            Text(#localized(decompressionHeaderKey))
+        }
+
+        DecodeParametersSection(format: model.format, options: $model.options.decompression)
+    }
+
+    private var extractionHeaderKey: String {
+        operationOptionsHeaderKey(format: model.format, hasExtraParameters: model.showsPassword)
+    }
+
+    private var decompressionHeaderKey: String {
+        operationOptionsHeaderKey(format: model.format, hasExtraParameters: false)
+    }
+
+    private var stripComponents: Binding<UInt64> {
+        Binding(
+            get: { max(model.options.zipExtraction.stripComponents, model.options.tarExtraction.stripComponents) },
+            set: { count in
+                model.options.zipExtraction.stripComponents = count
+                model.options.tarExtraction.stripComponents = count
+            },
+        )
+    }
+
+    private var skipsUnreadableEntries: Binding<Bool> {
+        Binding(
+            get: { model.options.skipsUnreadableEntries ?? false },
+            set: { model.options.skipsUnreadableEntries = $0 },
+        )
+    }
+}
+
+private func operationOptionsHeaderKey(format: Format?, hasExtraParameters: Bool) -> String {
+    if format?.decodeSurface.isEmpty == false || hasExtraParameters { "options.generalParameters" } else { "sheet.parameters" }
+}
+
 @MemberwiseInit
 package struct OperationSheetView: View {
     @Bindable package var model: OperationModel
@@ -574,6 +642,22 @@ package struct OperationSheetView: View {
     }
 
     @ContentBuilder private var form: some View {
+        sourceRow
+        formatRow
+        destinationRow
+
+        if model.kind.form.showsCapacityGauge {
+            DestinationCapacityGauge(capacity: model.state.capacity)
+        }
+
+        if model.kind.form.showsPresetChooser {
+            PresetChooser(model: model)
+        }
+
+        OperationOptionsEditor(model: model)
+    }
+
+    @ContentBuilder private var sourceRow: some View {
         switch model.kind.form.source {
         case .multiple:
             PathRow(
@@ -588,16 +672,28 @@ package struct OperationSheetView: View {
             .equatable()
 
         case let .single(titleKey, emptyKey):
-            SingleSourcePathRow(model: model, title: #localized(titleKey), empty: #localized(emptyKey))
+            PathRow(
+                label: #localized(titleKey),
+                path: model.state.sources.first?.path,
+                placeholder: #localized(emptyKey),
+            ) {
+                model.chooseSources()
+            }
+            .equatable()
 
         case .archive:
-            SingleSourcePathRow(
-                model: model,
-                title: #localized("sheet.archive"),
-                empty: #localized("sheet.archive.empty"),
-            )
+            PathRow(
+                label: #localized("sheet.archive"),
+                path: model.state.sources.first?.path,
+                placeholder: #localized("sheet.archive.empty"),
+            ) {
+                model.chooseSources()
+            }
+            .equatable()
         }
+    }
 
+    @ContentBuilder private var formatRow: some View {
         switch model.kind.form.format {
         case let .picker(titleKey):
             FormatPickerRow(
@@ -610,51 +706,36 @@ package struct OperationSheetView: View {
         case let .detected(labelKey):
             DetectedFormatRow(label: #localized(labelKey), format: model.format)
         }
+    }
 
-        DestinationRow(
-            title: #localized(model.kind.form.destinationTitleKey),
+    private var destinationRow: some View {
+        PathRow(
+            label: #localized(model.kind.form.destination.titleKey),
+            path: model.state.destination?.path,
+            placeholder: #localized("sheet.destination.empty"),
             isChooseDisabled: destinationChooseDisabled,
-            model: model,
-        )
-
-        if model.kind.form.showsCapacityGauge {
-            DestinationCapacityGauge(capacity: model.state.capacity)
+        ) {
+            model.chooseDestination()
         }
-
-        if model.kind.form.showsPresetChooser {
-            PresetChooser(model: model)
-        }
-
-        switch model.kind.form.options {
-        case .compression:
-            CompressionParametersSection(model: model)
-
-        case .extraction:
-            ExtractionOptionsEditor(
-                options: $model.options,
-                format: model.format,
-                locksStoredParameters: model.isConfigurationLocked,
-                requiresPassword: model.requiresPassword,
-                offersSubset: model.offersSubset,
-                showsPassword: model.showsPassword,
-                inheritedRuleCount: model.inheritedRuleCount,
-            )
-
-        case .decompression:
-            DecompressionOptionsSection(model: model)
-        }
+        .equatable()
     }
 
     @ContentBuilder private var secondary: some View {
-        if model.kind.form.showsSavePreset {
+        switch model.kind.form.secondary {
+        case .savePreset:
             SavePresetButton(model: model)
+
+        case .absent:
+            EmptyView()
         }
     }
 
     private var destinationChooseDisabled: Bool {
-        if case .multiple = model.kind.form.source {
+        switch model.kind.form.source {
+        case .multiple:
             !model.canChooseDestination
-        } else {
+
+        case .archive, .single:
             model.state.sources.isEmpty || model.gateNotice != nil
         }
     }

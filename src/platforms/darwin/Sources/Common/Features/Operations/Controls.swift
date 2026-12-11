@@ -79,32 +79,6 @@ struct StepperField: View {
     }
 }
 
-struct OptionalStepperField: View {
-    let title: String
-    @Binding var value: UInt64?
-    let fallback: UInt64
-    let range: ClosedRange<UInt64>
-    let step: Int
-
-    var body: some View {
-        Stepper(
-            value: $value.defaulted(fallback),
-            in: range,
-            step: step,
-        ) {
-            ValueRow(Text(verbatim: title)) {
-                Text(verbatim: formattedValue)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var formattedValue: String {
-        Int64(clamping: value ?? fallback).formatted(.number.locale(Formatting.presentationLocale))
-    }
-}
-
 struct PasswordSecureField: View {
     @Binding var password: String?
     var warning: String?
@@ -199,12 +173,30 @@ struct SafetyLimitPicker: View {
     }
 }
 
+struct ImportButton: View {
+    let identifier: String?
+    let onPick: (URL) -> Void
+
+    @State private var isImporting = false
+
+    var body: some View {
+        Button(#localized("sheet.choose")) {
+            isImporting = true
+        }
+        .accessibilityIdentifier(identifier)
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.data]) { result in
+            guard case let .success(url) = result else { return }
+
+            onPick(url)
+        }
+    }
+}
+
 struct DictionaryFileRow: View {
     @Binding var data: Data
     var identifierPrefix: String?
     var titleKey = "options.lzmaDictionary"
     @State private var name = ""
-    @State private var isImporting = false
     @State private var pick: Pick?
 
     private struct Pick: Equatable {
@@ -228,10 +220,9 @@ struct DictionaryFileRow: View {
                 },
                 trailing: {
                     HStack(spacing: Dimensions.Layout.base) {
-                        Button(#localized("sheet.choose")) {
-                            isImporting = true
+                        ImportButton(identifier: identifierPrefix.map { "\($0).choose" }) { url in
+                            pick = Pick(url: url)
                         }
-                        .accessibilityIdentifier(identifierPrefix.map { "\($0).choose" })
 
                         if !data.isEmpty {
                             Button(#localized("common.reset")) {
@@ -244,11 +235,6 @@ struct DictionaryFileRow: View {
                 },
             )
         }.accessibilityIdentifier(identifierPrefix)
-            .fileImporter(isPresented: $isImporting, allowedContentTypes: [.data]) { result in
-                guard case let .success(url) = result else { return }
-
-                pick = Pick(url: url)
-            }
             .task(id: pick?.id) {
                 guard let current = pick else { return }
 
@@ -268,7 +254,6 @@ struct DictionaryFileRow: View {
 struct DictionaryCorpusRow: View {
     @Binding var corpus: URL
     var identifierPrefix: String?
-    @State private var isImporting = false
 
     var body: some View {
         LabeledContent(#localized("options.zstdTrainingCorpus")) {
@@ -278,19 +263,13 @@ struct DictionaryCorpusRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
 
-                Button(#localized("sheet.choose")) {
-                    isImporting = true
+                ImportButton(identifier: identifierPrefix.map { "\($0).choose" }) { url in
+                    Bookmarks.shared.store(url)
+                    corpus = url
                 }
-                .accessibilityIdentifier(identifierPrefix.map { "\($0).choose" })
             }
         }
         .accessibilityIdentifier(identifierPrefix)
-        .fileImporter(isPresented: $isImporting, allowedContentTypes: [.data]) { result in
-            guard case let .success(url) = result else { return }
-
-            Bookmarks.shared.store(url)
-            corpus = url
-        }
     }
 }
 
@@ -319,6 +298,14 @@ enum MethodName: Int, CaseIterable, Identifiable {
         Self.titles[rawValue] ?? "options.sevenZipMethod.default"
     }
 
+    var bcjKindValue: UInt64? {
+        guard Self.bcjMethods.contains(self) else { return nil }
+
+        return UInt64(rawValue - 2)
+    }
+
+    static let bcjMethods: [Self] = [.bcjX86, .ppc, .ia64, .arm, .armt, .sparc, .arm64, .riscv]
+
     private static let titles: [Int: String] = [
         0: "command.copy",
         1: "options.sevenZipMethod.deflate",
@@ -336,25 +323,6 @@ enum MethodName: Int, CaseIterable, Identifiable {
         13: "options.sevenZipMethod.riscv",
         14: "options.sevenZipMethod.ppmd",
     ]
-}
-
-enum BCJKind: UInt64, CaseIterable, Identifiable {
-    case x86 = 0x04
-    case ppc = 0x05
-    case ia64 = 0x06
-    case arm = 0x07
-    case armt = 0x08
-    case sparc = 0x09
-    case arm64 = 0x0A
-    case riscv = 0x0B
-
-    var id: UInt64 {
-        rawValue
-    }
-
-    var titleKey: String {
-        MethodName(rawValue: Int(rawValue) + 2)?.titleKey ?? "options.sevenZipMethod.default"
-    }
 }
 
 struct DecodeParameterRows: View {
@@ -382,10 +350,9 @@ struct DecodeParameterRows: View {
         }
 
         if surface.contains(.ppmdUnpackSize) {
-            OptionalStepperField(
+            StepperField(
                 title: #localized("options.ppmdUnpackSize"),
-                value: $options.ppmdUnpackSize,
-                fallback: 0,
+                value: $options.ppmdUnpackSize.defaulted(0),
                 range: 0 ... 0xFFFF_FFFF,
                 step: 4_096,
             ).accessibilityIdentifier(identifierPrefix.map { "\($0).decode.ppmdUnpackSize" })
@@ -402,16 +369,15 @@ struct DecodeParameterRows: View {
 
         if surface.contains(.bcjKind) {
             Picker(#localized("options.bcjKind"), selection: $options.bcjKind.defaulted(0x04)) {
-                ForEach(BCJKind.allCases) { kind in
-                    Text(#localized(kind.titleKey)).tag(kind.rawValue)
+                ForEach(MethodName.bcjMethods) { method in
+                    Text(#localized(method.titleKey)).tag(method.bcjKindValue ?? 0)
                 }
             }
             .accessibilityIdentifier(identifierPrefix.map { "\($0).decode.bcjKind" })
 
-            OptionalStepperField(
+            StepperField(
                 title: #localized("options.bcjStartOffset"),
-                value: $options.bcjStartOffset,
-                fallback: 0,
+                value: $options.bcjStartOffset.defaulted(0),
                 range: 0 ... 0xFFFF_FFFF,
                 step: 1,
             ).accessibilityIdentifier(identifierPrefix.map { "\($0).decode.bcjStartOffset" })
@@ -448,5 +414,73 @@ struct DecodeParameterRows: View {
 
     private var formattedWindow: String {
         Int64(clamping: options.windowLength).formatted(.number.locale(Formatting.presentationLocale))
+    }
+}
+
+struct ExclusionOptionsEditor: View {
+    @Binding var options: ArchiveOperationOptions
+    var inheritedRuleCount: Int
+
+    var body: some View {
+        ExclusionRuleSheetHost(
+            addTitleKey: "options.addExclusionRule",
+            editTitleKey: "options.editExclusionRule",
+            allowsFileType: false,
+            rules: $options.additionalExclusions,
+        ) { sheet in
+            ExclusionOptionsEditorContent(
+                options: $options,
+                inheritedRuleCount: inheritedRuleCount,
+                sheet: sheet,
+            )
+        }
+    }
+}
+
+struct ExclusionOptionsEditorContent: View {
+    @Binding var options: ArchiveOperationOptions
+    var inheritedRuleCount: Int
+    let sheet: ExclusionRuleSheetState
+
+    var body: some View {
+        Section {
+            LabeledContent(#localized("options.inheritedFromSettings")) {
+                Text(#localized("common.rulesCount", inheritedRuleCount))
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
+                HStack {
+                    Text(#localized("options.additionalExclusionsForThisRun"))
+                    Spacer()
+                    Button(#localized("settings.exclusions.add")) {
+                        sheet.draftRule = Exclusions.Rule(name: "", pattern: "")
+                        sheet.editingIndex = nil
+                        sheet.isAddingRule = true
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityIdentifier("options.additionalExclusions.add")
+                }
+
+                ForEach($options.additionalExclusions) { $rule in
+                    ExclusionRuleRow(
+                        presentation: ExclusionRuleRowPresentation(rule: rule),
+                        isEnabled: $rule.isEnabled,
+                        handler: .edit {
+                            var draft = rule
+                            draft.target = .exclusion
+                            sheet.draftRule = draft
+                            sheet.editingIndex = options.additionalExclusions.firstIndex { $0.id == rule.id }
+                            sheet.isAddingRule = true
+                        },
+                    )
+                }
+                .onDelete { indexSet in
+                    options.additionalExclusions.remove(atOffsets: indexSet)
+                }
+            }
+        } header: {
+            Text(#localized("options.exclusions"))
+        }
     }
 }

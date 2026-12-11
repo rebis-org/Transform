@@ -21,53 +21,60 @@ enum ExclusionsPane {
     )
 }
 
-@CaseIdentifiable
-enum RuleScope: String, CaseIterable, Identifiable {
-    case paths = "paths"
-    case fileTypes = "fileTypes"
-    case atoms = "atoms"
+struct RuleScope: Identifiable, Hashable, Sendable {
+    let id: String
+    let titleKey: String
+    let addKey: String
+    let target: Exclusions.Rule.Target?
 
-    var titleKey: String {
-        switch self {
-        case .paths:
-            "settings.rules.target.exclusion"
+    static let paths = Self(
+        id: "paths",
+        titleKey: "settings.rules.target.exclusion",
+        addKey: "settings.exclusionAddCustomRule",
+        target: .exclusion,
+    )
 
-        case .fileTypes:
-            "settings.rules.target.fileType"
+    static let fileTypes = Self(
+        id: "fileTypes",
+        titleKey: "settings.rules.target.fileType",
+        addKey: "settings.rules.addFileTypeRule",
+        target: .fileType,
+    )
 
-        case .atoms:
-            "settings.exclusionTokens"
-        }
-    }
+    static let atoms = Self(
+        id: "atoms",
+        titleKey: "settings.exclusionTokens",
+        addKey: "settings.rules.addAtom",
+        target: nil,
+    )
 
-    var addKey: String {
-        switch self {
-        case .paths:
-            "settings.exclusionAddCustomRule"
-
-        case .fileTypes:
-            "settings.rules.addFileTypeRule"
-
-        case .atoms:
-            "settings.rules.addAtom"
-        }
-    }
-
-    var target: Exclusions.Rule.Target? {
-        switch self {
-        case .paths:
-            .exclusion
-
-        case .fileTypes:
-            .fileType
-
-        case .atoms:
-            nil
-        }
-    }
+    static let all: [Self] = [paths, fileTypes, atoms]
 
     static func of(_ target: Exclusions.Rule.Target) -> Self {
         if target == .fileType { .fileTypes } else { .paths }
+    }
+}
+
+private struct DefaultLayer: Sendable {
+    let titleKey: String
+    let messageKey: String
+    let identifier: String
+    let reset: @MainActor @Sendable (SettingsModel) -> Void
+
+    static let paths = Self(
+        titleKey: "settings.resetExclusionRules",
+        messageKey: "settings.restoresBuiltMacosMetadataDefaultsKeeps",
+        identifier: "settings.exclusions.defaults",
+    ) { model in
+        model.settings.exclusion.resetDefaults()
+    }
+
+    static let atoms = Self(
+        titleKey: "settings.resetExclusionTokens",
+        messageKey: "settings.restoresBuiltTokenDefaults",
+        identifier: "settings.rules.atom.defaults",
+    ) { model in
+        model.settings.exclusionTokenPolicy.resetDefaults()
     }
 }
 
@@ -177,64 +184,18 @@ struct ExclusionsSettingsPaneContent: View {
     @State private var scope: RuleScope = .paths
     @State private var sample: String = ""
     @State private var atomSample: String = ""
-    @State private var resetLayer: DefaultLayer?
     @State private var isAddingAtom: Bool = false
     @State private var atomDraft: Rules.Atom = .init(name: "", pattern: "", mode: .regex)
     @State private var editingAtomID: UUID?
 
-    enum DefaultLayer {
-        case paths
-        case atoms
-
-        var titleKey: String {
-            switch self {
-            case .paths:
-                "settings.resetExclusionRules"
-
-            case .atoms:
-                "settings.resetExclusionTokens"
-            }
-        }
-
-        var messageKey: String {
-            switch self {
-            case .paths:
-                "settings.restoresBuiltMacosMetadataDefaultsKeeps"
-
-            case .atoms:
-                "settings.restoresBuiltTokenDefaults"
-            }
-        }
-
-        var identifier: String {
-            switch self {
-            case .paths:
-                "settings.exclusions.defaults"
-
-            case .atoms:
-                "settings.rules.atom.defaults"
-            }
-        }
-    }
-
-    private func resetButton(for layer: DefaultLayer) -> some View {
-        Button(#localized("settings.restoreDefaults")) {
-            resetLayer = layer
-        }
-        .buttonStyle(.borderless)
-        .font(.caption)
-        .accessibilityIdentifier("\(layer.identifier).reset")
-    }
-
-    private func restoreDefaults(_ layer: DefaultLayer) {
-        switch layer {
-        case .paths:
-            model.settings.exclusion.resetDefaults()
-
-        case .atoms:
-            model.settings.exclusionTokenPolicy.resetDefaults()
-        }
-        resetLayer = nil
+    private func restore(_ layer: DefaultLayer) -> SettingsRestore {
+        let model = model
+        return SettingsRestore(
+            confirmTitleKey: layer.titleKey,
+            confirmActionKey: "settings.reset",
+            messageKey: layer.messageKey,
+            identifier: "\(layer.identifier).reset",
+        ) { layer.reset(model) }
     }
 
     var body: some View {
@@ -242,7 +203,7 @@ struct ExclusionsSettingsPaneContent: View {
             Form {
                 Section {
                     Picker(#localized("settings.rules.scope"), selection: $scope) {
-                        ForEach(RuleScope.allCases) { item in
+                        ForEach(RuleScope.all) { item in
                             Text(#localized(item.titleKey)).tag(item)
                         }
                     }
@@ -274,29 +235,6 @@ struct ExclusionsSettingsPaneContent: View {
                     onSave: saveAtom,
                     onCancel: cancelAtom,
                 )
-            }
-
-            .alert(
-                #localized((resetLayer ?? .paths).titleKey),
-                isPresented: Binding(
-                    get: { resetLayer != nil },
-                    set: {
-                        if !$0 { resetLayer = nil }
-                    },
-                ),
-                presenting: resetLayer,
-            ) { layer in
-                Button(#localized("settings.reset"), role: .destructive) {
-                    restoreDefaults(layer)
-                }
-                .accessibilityIdentifier("\(layer.identifier).reset.confirm")
-
-                Button(#localized("common.cancel"), role: .cancel) {
-                    resetLayer = nil
-                }
-                .accessibilityIdentifier("\(layer.identifier).reset.cancel")
-            } message: { layer in
-                Text(#localized(layer.messageKey))
             }
         }
     }
@@ -391,9 +329,7 @@ struct ExclusionsSettingsPaneContent: View {
             }
             .disabled(!model.settings.exclusion.isMacOSMetadataExclusionEnabled)
         } header: {
-            SettingsSectionHeader(ExclusionSections.defaultLayer) {
-                resetButton(for: .paths)
-            }
+            SettingsSectionHeader(ExclusionSections.defaultLayer, restore: restore(.paths))
         } footer: {
             Text(#localized("settings.enabledDefaultRulesBelowApplyArchive"))
         }
@@ -451,9 +387,7 @@ struct ExclusionsSettingsPaneContent: View {
             }
             .disabled(!model.settings.exclusionTokenPolicy.usesDefaults)
         } header: {
-            SettingsSectionHeader(ExclusionSections.riskyAtoms) {
-                resetButton(for: .atoms)
-            }
+            SettingsSectionHeader(ExclusionSections.riskyAtoms, restore: restore(.atoms))
         } footer: {
             Text(#localized("settings.exclusionTokensFooter"))
         }

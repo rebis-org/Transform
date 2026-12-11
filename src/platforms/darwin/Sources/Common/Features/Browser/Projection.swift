@@ -1,6 +1,18 @@
 import Backend
+import Design
 import Foundation
+import Macros
 import Shared
+import SwiftUI
+
+#if canImport(AppKit)
+    import AppKit
+#endif
+
+struct Revisioned<Value> {
+    var revision: Int
+    var value: Value
+}
 
 struct ModProjection: Equatable, Sendable {
     var decisions: [ArchiveEntryID: ModsClient.Decision] = [:]
@@ -44,6 +56,12 @@ struct ModProjection: Equatable, Sendable {
     }
 }
 
+struct TreeInput: Equatable {
+    var revision: Int
+    var showsHiddenFiles: Bool
+    var matcher: BrowserSearchMatcher
+}
+
 struct TreeProjection: Sendable {
     var nodes: [Node] = []
     private var byPath: [String: Node] = [:]
@@ -75,29 +93,9 @@ struct TreeProjection: Sendable {
         guard !roots.isEmpty else { return Self(nodes: []) }
 
         let scores = matcher.isEmpty ? [:] : matcher.scoreTable(for: Tree.names(in: roots))
-
-        func visible(_ nodes: [Node]) -> [Node] {
-            var result: [Node] = []
-            result.reserveCapacity(nodes.count)
-            for raw in nodes {
-                var node = raw
-                if !showsHiddenFiles, node.isHidden { continue }
-
-                let children = visible(raw.children)
-                node.children = children
-
-                if node.isDirectory {
-                    let nameMatches = matcher.admits(node.name, scores: scores)
-                    guard !children.isEmpty || nameMatches else { continue }
-                } else if !matcher.admits(node.name, scores: scores) {
-                    continue
-                }
-                result.append(node)
-            }
-            return result
-        }
-
-        return Self(nodes: visible(roots))
+        return Self(nodes: Tree.filtered(roots, showsHiddenFiles: showsHiddenFiles) {
+            matcher.admits($0, scores: scores)
+        })
     }
 }
 
@@ -173,33 +171,152 @@ final class Memoized<Input: Equatable, Output> {
     }
 }
 
-struct NameTable: Equatable {
-    var revision: Int
-    var names: [String]
+enum NodeSorting {
+    static func comparator(
+        key: Sort.Key,
+        ascending: Bool,
+        groupsDirectoriesFirst: Bool,
+    ) -> (Node, Node) -> Bool {
+        let ordering: (Node, Node) -> Bool = Sort.Order.comparator(
+            key,
+            ascending: ascending,
+            name: \.name,
+            size: \.size,
+            modificationTime: \.modificationTime,
+            kind: \.kind,
+            compressedSize: \.compressedSize,
+        )
+        guard groupsDirectoriesFirst else { return ordering }
 
-    static func make(from entries: [StdKitListedEntry], revision: Int) -> Self {
-        var seen = Set<String>()
-        var names: [String] = []
-        names.reserveCapacity(entries.count)
-        for entry in entries {
-            let name = ArchivePath.name(of: entry.name)
-            guard !name.isEmpty, seen.insert(name).inserted else { continue }
-
-            names.append(name)
-        }
-        return Self(revision: revision, names: names)
+        return Sort.Order.groupingDirectoriesFirst(isDirectory: \.isDirectory, then: ordering)
     }
 }
 
-struct TotalSize: Equatable {
-    var revision: Int
-    var value: UInt64?
+#if canImport(AppKit)
+    extension NSView {
+        static func firstTable(in view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView {
+                return table
+            }
 
-    static func make(from entries: [StdKitListedEntry], revision: Int) -> Self {
-        var total: UInt64? = 0
-        for entry in entries where !entry.isDirectoryEntry {
-            total = total.addingClamped(entry.size)
+            for subview in view.subviews {
+                if let found = firstTable(in: subview) {
+                    return found
+                }
+            }
+            return nil
         }
-        return Self(revision: revision, value: total)
+
+        var isHostingView: Bool {
+            String(describing: type(of: self)).hasPrefix("NSHostingView")
+        }
     }
+#endif
+
+private func archiveRootTitle(_ archiveName: String?) -> String {
+    archiveName ?? #localized("sheet.archive")
 }
+
+private func archivePathValue(archiveName: String?, pathComponents: [String]) -> String {
+    ([archiveRootTitle(archiveName)] + pathComponents).joined(separator: " / ")
+}
+
+#if canImport(AppKit)
+    struct BrowserPathControl: NSViewRepresentable {
+        let pathComponents: [String]
+        let archiveName: String?
+        let onNavigate: ([String]) -> Void
+
+        func makeNSView(context: Context) -> NSPathControl {
+            let control = NSPathControl()
+            control.pathStyle = .standard
+            control.backgroundColor = .clear
+            control.isEditable = false
+            control.target = context.coordinator
+            control.action = #selector(Coordinator.pathControlClicked(_:))
+            updatePath(control)
+            return control
+        }
+
+        func updateNSView(_ control: NSPathControl, context _: Context) {
+            updatePath(control)
+        }
+
+        func makeCoordinator() -> Coordinator {
+            Coordinator(onNavigate: onNavigate)
+        }
+
+        private func updatePath(_ control: NSPathControl) {
+            var items: [NSPathControlItem] = []
+
+            let root = NSPathControlItem()
+            root.title = archiveRootTitle(archiveName)
+            items.append(root)
+
+            for component in pathComponents {
+                let item = NSPathControlItem()
+                item.title = component
+                items.append(item)
+            }
+
+            control.pathItems = items
+            control.setAccessibilityLabel(#localized("browser.path"))
+            control.setAccessibilityValue(
+                archivePathValue(archiveName: archiveName, pathComponents: pathComponents),
+            )
+        }
+
+        @MainActor
+        @MemberwiseInit
+        final class Coordinator: NSObject {
+            let onNavigate: ([String]) -> Void
+
+            @objc
+            func pathControlClicked(_ sender: NSPathControl) {
+                guard let clickedItem = sender.clickedPathItem,
+                      let index = sender.pathItems.firstIndex(where: { $0 === clickedItem })
+                else { return }
+
+                if index == 0 {
+                    onNavigate([])
+                } else {
+                    onNavigate(Array(sender.pathItems.prefix(index + 1)).dropFirst().map(\.title))
+                }
+            }
+        }
+    }
+#else
+    struct BrowserPathControl: View {
+        let pathComponents: [String]
+        let archiveName: String?
+        let onNavigate: ([String]) -> Void
+
+        var body: some View {
+            ScrollView(.horizontal) {
+                HStack(spacing: Dimensions.Layout.compact) {
+                    pathButton(title: archiveRootTitle(archiveName), components: [])
+                    ForEach(Array(pathComponents.enumerated()), id: \.offset) { index, component in
+                        Image(systemName: "chevron.compact.right")
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        pathButton(
+                            title: component,
+                            components: Array(pathComponents.prefix(index + 1)),
+                        )
+                    }
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(#localized("browser.path"))
+            .accessibilityValue(
+                archivePathValue(archiveName: archiveName, pathComponents: pathComponents),
+            )
+        }
+
+        private func pathButton(title: String, components: [String]) -> some View {
+            Button(title) { onNavigate(components) }
+                .buttonStyle(.plain)
+                .lineLimit(1)
+        }
+    }
+#endif

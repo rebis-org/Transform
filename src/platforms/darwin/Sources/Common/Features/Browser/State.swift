@@ -20,12 +20,8 @@ public struct BrowserArchive: Equatable, Sendable {
 
 @MemberwiseInit
 public struct BrowserState: Equatable, Sendable {
-    public var viewMode: BrowserViewMode = .list
-    public var showsHiddenFiles: Bool = false
-    public var showsPathBar: Bool = true
-    public var sortKey: Sort.Key = .name
-    public var sortAscending: Bool = true
     public var windowPreferences: BrowserPreferences = .init()
+    public var showsPathBar: Bool = true
     public var archive: BrowserArchive?
     public var allEntries: [StdKitListedEntry] = []
     public var pathComponents: [String] = []
@@ -46,6 +42,26 @@ public struct BrowserState: Equatable, Sendable {
     public var isRewriting: Bool = false
     public var pendingDeletion: Entry?
     public var renameTarget: Entry?
+
+    public var viewMode: BrowserViewMode {
+        get { windowPreferences.defaultViewMode }
+        set { windowPreferences.defaultViewMode = newValue }
+    }
+
+    public var sortKey: Sort.Key {
+        get { windowPreferences.defaultSortKey }
+        set { windowPreferences.defaultSortKey = newValue }
+    }
+
+    public var sortAscending: Bool {
+        get { windowPreferences.defaultSortAscending }
+        set { windowPreferences.defaultSortAscending = newValue }
+    }
+
+    public var showsHiddenFiles: Bool {
+        get { windowPreferences.showsHiddenFiles }
+        set { windowPreferences.showsHiddenFiles = newValue }
+    }
 
     public var archiveURL: URL? {
         archive?.url

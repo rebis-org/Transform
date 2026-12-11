@@ -2,71 +2,6 @@ import Foundation
 @unsafe @preconcurrency import StdK
 import Substrate
 
-enum Retry {
-    static func capacity(current: Int, required: UInt64, ceiling: UInt64) throws -> Int {
-        guard current >= 0, UInt64(current) <= ceiling, required <= ceiling else {
-            throw StdKitError.resourceLimit(
-                "workspace requirement \(required) exceeds the allocation ceiling.",
-            )
-        }
-
-        let limit = Int(clamping: ceiling)
-        let doubled = current.multipliedReportingOverflow(by: 2)
-        let doubledClamped = doubled.overflow ? limit : min(doubled.partialValue, limit)
-        let grown = max(Int(clamping: required), doubledClamped)
-        guard grown > current else {
-            throw StdKitError.resourceLimit(
-                "workspace cannot grow past the allocation ceiling.",
-            )
-        }
-
-        return grown
-    }
-
-    struct Budget: ~Copyable {
-        private(set) var current: Int
-        let ceiling: UInt64
-        private let totalRounds: Int
-        private(set) var roundsLeft: Int
-
-        init(initial: Int, ceiling: UInt64, rounds: Int) {
-            current = initial
-            self.ceiling = ceiling
-            totalRounds = max(rounds, 0)
-            roundsLeft = totalRounds
-        }
-
-        var admitsAnotherRound: Bool {
-            roundsLeft > 0
-        }
-
-        var usedRounds: Int {
-            totalRounds - roundsLeft
-        }
-
-        mutating func advance(required: UInt64) throws {
-            roundsLeft -= 1
-            current = try Retry.capacity(current: current, required: required, ceiling: ceiling)
-        }
-    }
-
-    static func drive<T>(
-        _ budget: inout Budget,
-        isRetryable: (StdKitError) -> Bool,
-        onAdvance: (Int, Int) -> Void = { _, _ in },
-        attempt: (Int) throws -> T,
-    ) throws -> T {
-        while true {
-            do {
-                return try attempt(budget.current)
-            } catch let error as StdKitError where isRetryable(error) && budget.admitsAnotherRound {
-                try budget.advance(required: error.required)
-                onAdvance(budget.current, budget.usedRounds)
-            }
-        }
-    }
-}
-
 enum Envelope {
     private static let minimumWorkspaceBytes = 1 << 16
     private static let entryReadFloor = 4_096
@@ -155,29 +90,6 @@ enum Envelope {
         return unsafe StdKitCallOutcome(status: status, response: response, children: diagnosticChildren)
     }
 
-    @unsafe
-    static func runWithWorkspaceRetry(
-        operation: StdKitID,
-        requestHead: StdKitNodeRef?,
-        context: String,
-        growth: Growth,
-    ) throws -> StdKitCallOutcome {
-        let chain = unsafe NodeChainBox(requestHead)
-        return try StdKitCallExecutor.shared.submit {
-            do {
-                return try unsafe runWorkspace(context: context, growth: growth) { workspace, _ in
-                    let outcome = try unsafe run(
-                        operation: operation, requestHead: chain.head, workspace: workspace,
-                    )
-                    return try check(outcome, context: context, reporting: false)
-                }
-            } catch {
-                report(error, context: context)
-                throw error
-            }
-        }
-    }
-
     static func check(
         _ outcome: StdKitCallOutcome,
         context: String,
@@ -215,22 +127,16 @@ enum Envelope {
         )
     }
 
-    struct Growth: Sendable {
-        var initialBytes: Int
-        var maxGrowthRounds: Int
-        var maxBytes: UInt64
-    }
-
     @unsafe
-    static func runWorkspace(
+    private static func growWorkspace(
         context: String,
-        growth: Growth,
-        _ attempt: (UnsafeMutableRawBufferPointer, UInt64) throws -> StdKitCallOutcome,
+        execution: StdKitExecutionPreferences,
+        _ attempt: (UnsafeMutableRawBufferPointer) throws -> StdKitCallOutcome,
     ) throws -> StdKitCallOutcome {
         var budget = Retry.Budget(
-            initial: max(growth.initialBytes, minimumWorkspaceBytes),
-            ceiling: growth.maxBytes,
-            rounds: growth.maxGrowthRounds,
+            initial: max(Int(clamping: execution.workspaceInitialBytes), minimumWorkspaceBytes),
+            ceiling: execution.effectiveMaxOutputAllocation,
+            rounds: execution.workspaceMaxGrowthRounds,
         )
         return try Retry.drive(
             &budget,
@@ -247,18 +153,24 @@ enum Envelope {
                 )
             },
         ) { capacity in
-            guard UInt64(capacity) <= growth.maxBytes else {
+            guard UInt64(capacity) <= execution.effectiveMaxOutputAllocation else {
                 throw StdKitError.resourceLimit(
                     "\(context): workspace size \(capacity) exceeds the allocation ceiling.",
                 )
             }
 
-            let workspace = UnsafeMutableRawBufferPointer.allocate(
-                byteCount: capacity, alignment: 64,
-            )
-            defer { unsafe workspace.deallocate() }
-            return try unsafe attempt(workspace, UInt64(capacity))
+            return try unsafe allocatedWorkspace(capacity: capacity, attempt)
         }
+    }
+
+    @unsafe
+    private static func allocatedWorkspace(
+        capacity: Int,
+        _ attempt: (UnsafeMutableRawBufferPointer) throws -> StdKitCallOutcome,
+    ) rethrows -> StdKitCallOutcome {
+        let workspace = UnsafeMutableRawBufferPointer.allocate(byteCount: capacity, alignment: 64)
+        defer { unsafe workspace.deallocate() }
+        return try unsafe attempt(workspace)
     }
 
     static func grownCapacity(current: Int, required: UInt64, ceiling: UInt64) throws -> Int {
@@ -350,6 +262,36 @@ enum Envelope {
     }
 
     @unsafe
+    private static func perform(
+        plan: StdKitCallPlan,
+        sinkBuffer: UnsafeMutableBufferPointer<UInt8>,
+        includeSink: Bool,
+        context: String,
+        execution: StdKitExecutionPreferences,
+    ) throws -> StdKitCallOutcome {
+        var arena = unsafe StdKitCallArena()
+        let request = try withUnsafeMutablePointer(to: &arena) { arenaPointer in
+            try unsafe prepare(
+                plan: plan,
+                sinkBuffer: sinkBuffer,
+                includeSink: includeSink,
+                execution: execution,
+                arena: arenaPointer,
+            ).request
+        }
+        let chain = unsafe NodeChainBox(request)
+        let operation = plan.operation
+        return try StdKitCallExecutor.shared.submit {
+            try unsafe growWorkspace(context: context, execution: execution) { workspace in
+                let outcome = try unsafe run(
+                    operation: operation, requestHead: chain.head, workspace: workspace,
+                )
+                return try check(outcome, context: context, reporting: false)
+            }
+        }
+    }
+
+    @unsafe
     static func execute(
         plan: StdKitCallPlan,
         sinkBuffer: UnsafeMutableBufferPointer<UInt8>,
@@ -357,19 +299,18 @@ enum Envelope {
         execution: StdKitExecutionPreferences,
         context: String,
     ) throws -> StdKitCallOutcome {
-        var arena = unsafe StdKitCallArena()
-        let envelope = try withUnsafeMutablePointer(to: &arena) { arenaPointer in
-            try unsafe prepare(
+        do {
+            return try unsafe perform(
                 plan: plan,
                 sinkBuffer: sinkBuffer,
                 includeSink: includeSink,
+                context: context,
                 execution: execution,
-                arena: arenaPointer,
             )
+        } catch {
+            report(error, context: context)
+            throw error
         }
-        return try unsafe finishExecute(
-            plan: plan, head: unsafe envelope.request, context: context, execution: execution,
-        )
     }
 
     @unsafe
@@ -425,24 +366,6 @@ enum Envelope {
                 ),
             )
         }
-    }
-
-    private static func finishExecute(
-        plan: StdKitCallPlan,
-        head: StdKitNodeRef,
-        context: String,
-        execution: StdKitExecutionPreferences,
-    ) throws -> StdKitCallOutcome {
-        try unsafe runWithWorkspaceRetry(
-            operation: plan.operation,
-            requestHead: head,
-            context: context,
-            growth: .init(
-                initialBytes: Int(clamping: execution.workspaceInitialBytes),
-                maxGrowthRounds: execution.workspaceMaxGrowthRounds,
-                maxBytes: execution.effectiveMaxOutputAllocation,
-            ),
-        )
     }
 
     @unsafe
@@ -516,40 +439,37 @@ enum Envelope {
         children: (UnsafeMutablePointer<StdKitCallArena>) throws -> [StdKitNodeRef],
         read: ([StdKitNodeRef], StdKitCallOutcome) throws -> Void,
     ) throws -> StdKitCallOutcome {
-        try unsafe runWorkspace(
-            context: context,
-            growth: .init(
-                initialBytes: Int(clamping: execution.workspaceInitialBytes),
-                maxGrowthRounds: execution.workspaceMaxGrowthRounds,
-                maxBytes: execution.effectiveMaxOutputAllocation,
-            ),
-        ) { workspace, capacity in
-            var arena = unsafe StdKitCallArena()
-            return try withUnsafeMutablePointer(to: &arena) { arenaPointer in
-                let prepared = try unsafe prepare(
-                    plan: plan,
-                    sinkBuffer: sinkBuffer,
-                    includeSink: includeSink,
-                    execution: execution,
-                    arena: arenaPointer,
-                )
-                let tailNodes = try unsafe children(arenaPointer)
-                let surface = unsafe CallSurface(&arenaPointer.pointee, responseChildren: tailNodes)
-                var envelope = unsafe prepared
-                unsafe envelope.response = surface.response
-                unsafe envelope.diagnostic = surface.root
-                unsafe envelope.workspace = workspace.baseAddress?.assumingMemoryBound(to: UInt8.self)
-                unsafe envelope.workspace_capacity = capacity
-                let outcome = try unsafe run(
-                    envelope: &envelope,
-                    response: surface.response,
-                    diagnosticChildren: surface.children,
-                    workspace: workspace,
-                )
-                _ = try check(outcome, context: context)
-                try unsafe read(tailNodes, outcome)
-                return outcome
+        do {
+            return try unsafe growWorkspace(context: context, execution: execution) { workspace in
+                var arena = unsafe StdKitCallArena()
+                return try withUnsafeMutablePointer(to: &arena) { arenaPointer in
+                    var envelope = try unsafe prepare(
+                        plan: plan,
+                        sinkBuffer: sinkBuffer,
+                        includeSink: includeSink,
+                        execution: execution,
+                        arena: arenaPointer,
+                    )
+                    let tailNodes = try unsafe children(arenaPointer)
+                    let surface = unsafe CallSurface(&arenaPointer.pointee, responseChildren: tailNodes)
+                    unsafe envelope.response = surface.response
+                    unsafe envelope.diagnostic = surface.root
+                    unsafe envelope.workspace = workspace.baseAddress?.assumingMemoryBound(to: UInt8.self)
+                    unsafe envelope.workspace_capacity = UInt64(workspace.count)
+                    let outcome = try unsafe run(
+                        envelope: &envelope,
+                        response: surface.response,
+                        diagnosticChildren: surface.children,
+                        workspace: workspace,
+                    )
+                    _ = try check(outcome, context: context, reporting: false)
+                    try unsafe read(tailNodes, outcome)
+                    return outcome
+                }
             }
+        } catch {
+            report(error, context: context)
+            throw error
         }
     }
 
@@ -642,18 +562,23 @@ enum Envelope {
         context: String,
         execution: StdKitExecutionPreferences,
     ) throws -> Data {
-        try unsafe withGrowingSink(
-            initialCapacity: initialCapacity,
-            context: context,
-            execution: execution,
-        ) { buffer in
-            try unsafe execute(
-                plan: plan,
-                sinkBuffer: buffer,
-                includeSink: true,
-                execution: execution,
+        do {
+            return try unsafe withGrowingSink(
+                initialCapacity: initialCapacity,
                 context: context,
-            )
+                execution: execution,
+            ) { buffer in
+                try unsafe perform(
+                    plan: plan,
+                    sinkBuffer: buffer,
+                    includeSink: true,
+                    context: context,
+                    execution: execution,
+                )
+            }
+        } catch {
+            report(error, context: context)
+            throw error
         }
     }
 
@@ -792,44 +717,34 @@ enum Envelope {
         initialCapacity: Int,
         context: String,
         execution: StdKitExecutionPreferences,
-        execute: (UnsafeMutableBufferPointer<UInt8>) throws -> StdKitCallOutcome,
+        perform: (UnsafeMutableBufferPointer<UInt8>) throws -> StdKitCallOutcome,
     ) throws -> Data {
         var budget = Retry.Budget(
-            initial: initialCapacity, ceiling: execution.effectiveMaxOutputAllocation, rounds: 3,
+            initial: max(initialCapacity, 1),
+            ceiling: execution.effectiveMaxOutputAllocation,
+            rounds: 3,
         )
-        do {
-            return try Retry.drive(
-                &budget,
-                isRetryable: {
-                    $0.code == .insufficientCapacity || $0.code == .insufficientWorkspace
-                },
-            ) { capacity in
-                guard UInt64(capacity) <= execution.effectiveMaxOutputAllocation else {
-                    throw StdKitError.resourceLimit(
-                        "\(context): buffer size \(capacity) exceeds the allocation ceiling.",
-                    )
-                }
-
-                let buffer = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: max(capacity, 1))
-                var transferred = false
-                defer {
-                    if !transferred {
-                        unsafe buffer.deallocate()
-                    }
-                }
-                let outcome = try unsafe execute(buffer)
-                _ = try check(outcome, context: context, reporting: false)
-                transferred = true
-                return try unsafe sinkDataTakingOwnership(
-                    buffer: buffer,
-                    outcome: outcome,
-                    capacity: capacity,
-                    context: context,
+        return try Retry.drive(
+            &budget,
+            isRetryable: { $0.code == .insufficientCapacity },
+        ) { capacity in
+            guard UInt64(capacity) <= execution.effectiveMaxOutputAllocation else {
+                throw StdKitError.resourceLimit(
+                    "\(context): buffer size \(capacity) exceeds the allocation ceiling.",
                 )
             }
-        } catch {
-            report(error, context: context)
-            throw error
+
+            let buffer = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: max(capacity, 1))
+            var transferred = false
+            defer { if !transferred { unsafe buffer.deallocate() } }
+            let outcome = try unsafe perform(buffer)
+            transferred = true
+            return try unsafe sinkDataTakingOwnership(
+                buffer: buffer,
+                outcome: outcome,
+                capacity: capacity,
+                context: context,
+            )
         }
     }
 
@@ -892,8 +807,15 @@ enum Envelope {
             ceiling: catalogCeiling,
             rounds: catalogGrowthRounds,
         )
-        while true {
-            let capacity = budget.current
+        return try Retry.drive(
+            &budget,
+            isRetryable: { $0.code == .insufficientCapacity },
+            exhausted: { _, capacity in
+                StdKitError.resourceLimit(
+                    "The StdK catalog fills the \(capacity)-byte ceiling, so its answer is truncated.",
+                )
+            },
+        ) { capacity in
             let buffer = UnsafeMutableBufferPointer<UInt8>.allocate(capacity: capacity)
             defer { unsafe buffer.deallocate() }
 
@@ -917,14 +839,10 @@ enum Envelope {
                 throw StdKitError.invalidOutput("StdK catalog response carried no bytes.")
             }
             guard length < UInt64(capacity) else {
-                guard budget.admitsAnotherRound else {
-                    throw StdKitError.resourceLimit(
-                        "The StdK catalog fills the \(capacity)-byte ceiling, so its answer is truncated.",
-                    )
-                }
-
-                try budget.advance(required: length + 1)
-                continue
+                throw StdKitError.insufficientCapacity(
+                    required: length + 1,
+                    available: UInt64(capacity),
+                )
             }
 
             return unsafe Data(bytes: base, count: Int(clamping: length))

@@ -1,3 +1,4 @@
+public import Foundation
 import Macros
 import Substrate
 
@@ -139,6 +140,35 @@ public final class OffsetClock: Sendable {
         }
         for sleeper in stranded {
             sleeper.continuation.resume(throwing: CancellationError())
+        }
+    }
+}
+
+@Client
+public struct UUIDClient: Sendable {
+    public var generate: @Sendable () -> UUID = { UUID() }
+}
+
+extension UUIDClient {
+    public static let liveValue = Self()
+
+    public static var testValue: Self {
+        let counter = Locked<UInt64>(0)
+        return Self {
+            let value = counter.withLock { current -> UInt64 in
+                current += 1
+                return current
+            }
+            return UUID(uuid: (
+                0, 0, 0, 0, 0, 0, 0, 0,
+                UInt8((value >> 40) & 0xFF),
+                UInt8((value >> 32) & 0xFF),
+                UInt8((value >> 24) & 0xFF),
+                UInt8((value >> 16) & 0xFF),
+                UInt8((value >> 8) & 0xFF),
+                UInt8(value & 0xFF),
+                0, 0,
+            ))
         }
     }
 }

@@ -1,29 +1,95 @@
+public import Foundation
 public import ModsABI
-import Macros
+import Observation
 import Substrate
 
-public enum ModsLinkEvent: Sendable {
-    case frame(ModsFrameKind, [UInt8])
-    case failed(ModsSessionError)
+public enum ModsPaths {
+    public static var defaultRoot: URL { ModsRoot.defaultRoot }
+
+    public static func bundledHelper(in bundle: Bundle = .main) -> URL? {
+        ModsRoot.helper(in: bundle)
+    }
+
+    public static func bookmark(for root: URL) -> Data? {
+        try? root.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+    }
 }
 
-@MemberwiseInit(access: "public")
-public struct ModsChannel: Sendable {
-    public let events: AsyncStream<ModsLinkEvent>
-    public let send: @Sendable (ModsFrameKind, [UInt8]) async -> Bool
-    public let close: @Sendable () async -> Void
-    public let abort: @Sendable () async -> Void
-    public var settle: @Sendable () async -> Void = {}
+@MainActor
+@Observable
+public final class ModsScope {
+    public private(set) var root: URL = ModsPaths.defaultRoot
+    public private(set) var usesDefaultRoot = true
+    private var access: ScopedAccess?
+
+    public func resolve(_ bookmark: Data?) {
+        access = nil
+        if let bookmark, let url = Self.open(bookmark) {
+            access = ScopedAccess(url)
+            root = url
+            usesDefaultRoot = false
+        } else {
+            root = ModsPaths.defaultRoot
+            usesDefaultRoot = true
+        }
+    }
+
+    private static func open(_ data: Data) -> URL? {
+        var stale = false
+        guard let url = try? URL(
+            resolvingBookmarkData: data,
+            options: .withSecurityScope,
+            relativeTo: nil,
+            bookmarkDataIsStale: &stale,
+        ) else { return nil }
+
+        return url
+    }
 }
 
-public protocol ModsLink: Sendable {
-    func open() async throws(ModsSessionError) -> ModsChannel
+private final class ScopedAccess {
+    private let url: URL
+
+    init(_ url: URL) {
+        self.url = url
+        _ = url.startAccessingSecurityScopedResource()
+    }
+
+    deinit {
+        url.stopAccessingSecurityScopedResource()
+    }
+}
+
+enum ModsHandshake {
+    static var request: ModsRequest {
+        ModsRequest(
+            capability: ModsControl.capability,
+            method: ModsControl.hello.rawValue,
+            id: 0,
+            payload: ModsHello(
+                abi: ModsABI.version,
+                hostVersion: ModsHostVersion.host,
+                capabilities: ModsABI.active.map { id in
+                    let descriptor = ModsABI.capability(id)
+                    return ModsCapabilityRef(capability: descriptor.name, version: descriptor.version)
+                },
+            ).tree,
+        )
+    }
+}
+
+enum ModsControlRequest {
+    static let shutdown = ModsRequest(
+        capability: ModsControl.capability,
+        method: ModsControl.shutdown.rawValue,
+        id: 0,
+    )
 }
 
 public actor ModsSession: ModsTransport {
     private struct Pending {
         let timer: Task<Void, Never>
-        let continuation: CheckedContinuation<Result<ModsResponse, ModsSessionError>, Never>
+        let reply: ModsReplyBox<ModsResponse>
     }
 
     private enum Phase {
@@ -33,7 +99,7 @@ public actor ModsSession: ModsTransport {
         case ended
     }
 
-    private let link: any ModsLink
+    private let link: ModsLink
     private var phase = Phase.idle
     private var channel: ModsChannel?
     private var pending: [Int: Pending] = [:]
@@ -44,7 +110,7 @@ public actor ModsSession: ModsTransport {
     private var settleHook: (@Sendable () async -> Void)?
     private var shutdownStarted = false
 
-    public init(link: any ModsLink) {
+    init(link: ModsLink) {
         self.link = link
     }
 
@@ -52,10 +118,8 @@ public actor ModsSession: ModsTransport {
         if let startTask {
             do {
                 try await startTask.value
-            } catch let error as ModsSessionError {
-                throw error
             } catch {
-                throw .launchFailed(String(describing: error))
+                throw error as? ModsSessionError ?? .launchFailed(String(describing: error))
             }
             return
         }
@@ -64,12 +128,9 @@ public actor ModsSession: ModsTransport {
         startTask = task
         do {
             try await task.value
-        } catch let error as ModsSessionError {
-            startTask = nil
-            throw error
         } catch {
             startTask = nil
-            throw .launchFailed(String(describing: error))
+            throw error as? ModsSessionError ?? .launchFailed(String(describing: error))
         }
     }
 
@@ -99,13 +160,9 @@ public actor ModsSession: ModsTransport {
         if phase == .running {
             _ = try? await request(ModsControlRequest.shutdown, deadline: .milliseconds(500))
         }
-        phase = .ended
-        failPending(.notRunning)
-        pump?.cancel()
-        pump = nil
-        let channel = channel
-        self.channel = nil
-        await channel?.close()
+        guard let channel = end(.notRunning) else { return }
+
+        await channel.close()
     }
 
     func settleTermination() async {
@@ -149,6 +206,7 @@ public actor ModsSession: ModsTransport {
         sequence.append(contentsOf: frames)
         let ordered = sequence
 
+        let reply = ModsReplyBox<ModsResponse>()
         let timer = OwnedTask.run(priority: .utility) { [weak self] in
             do {
                 try await Task.sleep(for: deadline)
@@ -160,7 +218,8 @@ public actor ModsSession: ModsTransport {
 
         let result = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                pending[id] = Pending(timer: timer, continuation: continuation)
+                pending[id] = Pending(timer: timer, reply: reply)
+                reply.install(continuation)
                 if Task.isCancelled {
                     FireAndForget.run(priority: .userInitiated) { [weak self] in
                         await self?.cancel(id)
@@ -258,7 +317,13 @@ public actor ModsSession: ModsTransport {
     }
 
     private func terminate(_ error: ModsSessionError) async {
-        guard phase != .ended else { return }
+        guard let channel = end(error) else { return }
+
+        await channel.abort()
+    }
+
+    private func end(_ error: ModsSessionError) -> ModsChannel? {
+        guard phase != .ended else { return nil }
 
         phase = .ended
         failPending(error)
@@ -266,7 +331,7 @@ public actor ModsSession: ModsTransport {
         pump = nil
         let channel = channel
         self.channel = nil
-        await channel?.abort()
+        return channel
     }
 
     private func failPending(_ error: ModsSessionError) {
@@ -274,7 +339,7 @@ public actor ModsSession: ModsTransport {
         pending.removeAll()
         for entry in parked {
             entry.timer.cancel()
-            entry.continuation.resume(returning: .failure(error))
+            entry.reply.resolve(.failure(error))
         }
     }
 
@@ -282,7 +347,7 @@ public actor ModsSession: ModsTransport {
         guard let entry = pending.removeValue(forKey: id) else { return }
 
         entry.timer.cancel()
-        entry.continuation.resume(returning: result)
+        entry.reply.resolve(result)
     }
 
     private func consume(_ events: AsyncStream<ModsLinkEvent>) async {

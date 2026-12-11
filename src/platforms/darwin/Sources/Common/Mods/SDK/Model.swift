@@ -13,14 +13,6 @@ public struct Rule: Codable, Sendable, Equatable {
     public var negation: Bool = false
     public var enabled: Bool = true
 
-    private enum CodingKeys: String, CodingKey {
-        case name = "name"
-        case pattern = "pattern"
-        case kind = "kind"
-        case negation = "negation"
-        case enabled = "enabled"
-    }
-
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         name = try container.decode(String.self, forKey: .name)

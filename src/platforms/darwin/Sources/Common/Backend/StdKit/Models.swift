@@ -269,3 +269,41 @@ public struct NameConflict: Sendable, Equatable {
     public let entryPath: String
     public let writtenAsPath: String
 }
+
+@CaseIdentifiable
+public enum StdKitDigestAlgorithm: String, CaseIterable, Identifiable, Sendable {
+    case crc32 = "crc32"
+    case xxh64 = "xxh64"
+    case sha256 = "sha256"
+    case hmacSha256 = "hmacSha256"
+
+    private struct Descriptor {
+        var displayName: String
+        var profile: StdKitID
+        var digestByteCount: Int
+    }
+
+    private var descriptor: Descriptor {
+        switch self {
+        case .crc32:
+            Descriptor(displayName: "CRC32", profile: .crc32Profile, digestByteCount: 4)
+
+        case .xxh64:
+            Descriptor(displayName: "XXH64", profile: .xxh64Profile, digestByteCount: 8)
+
+        case .sha256:
+            Descriptor(displayName: "SHA-256", profile: .sha256Profile, digestByteCount: 32)
+
+        case .hmacSha256:
+            Descriptor(displayName: "HMAC-SHA-256", profile: .hmacSha256Profile, digestByteCount: 32)
+        }
+    }
+
+    public var displayName: String { descriptor.displayName }
+
+    var profile: StdKitID { descriptor.profile }
+
+    public var digestByteCount: Int { descriptor.digestByteCount }
+
+    public var requiresKey: Bool { self == .hmacSha256 }
+}

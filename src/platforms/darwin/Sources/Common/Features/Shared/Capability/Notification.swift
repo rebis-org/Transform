@@ -1,7 +1,7 @@
 public import Backend
 public import Foundation
+public import UserNotifications
 import Macros
-import UserNotifications
 
 #if canImport(AppKit)
     import AppKit
@@ -18,22 +18,43 @@ public struct TaskNotification: Equatable, Sendable {
     public var outputURL: URL?
 }
 
+public enum NotificationRoute: String, Sendable, CaseIterable {
+    case revealOutput = "action.showInFinder"
+    case showTask = "action.viewDetails"
+}
+
+@MemberwiseInit
+public struct NotificationAction: Sendable, Equatable {
+    public let route: NotificationRoute
+    public let titleKey: String
+}
+
+@MemberwiseInit
+public struct NotificationCategoryRow: Sendable, Equatable {
+    public let category: String
+    public let action: NotificationAction
+}
+
 public enum NotificationCategory {
     public static let completion = "task.completion"
     public static let failure = "task.failure"
-    public static let showInFinderAction = "action.showInFinder"
-    public static let viewDetailsAction = "action.viewDetails"
 
-    private struct CategoryRow {
-        let category: String
-        let action: String
-        let titleKey: String
+    private static var completionAction: NotificationAction {
+        #if canImport(AppKit)
+            NotificationAction(route: .revealOutput, titleKey: "command.revealFinder")
+        #else
+            NotificationAction(route: .showTask, titleKey: "command.viewDetails")
+        #endif
     }
 
-    private static let rows: [CategoryRow] = [
-        CategoryRow(category: completion, action: showInFinderAction, titleKey: "command.revealFinder"),
-        CategoryRow(category: failure, action: viewDetailsAction, titleKey: "command.viewDetails"),
-    ]
+    private static let failureAction = NotificationAction(route: .showTask, titleKey: "command.viewDetails")
+
+    public static var rows: [NotificationCategoryRow] {
+        [
+            NotificationCategoryRow(category: completion, action: completionAction),
+            NotificationCategoryRow(category: failure, action: failureAction),
+        ]
+    }
 
     @MainActor
     public static func register() {
@@ -42,8 +63,8 @@ public enum NotificationCategory {
                 identifier: row.category,
                 actions: [
                     UNNotificationAction(
-                        identifier: row.action,
-                        title: LocalizationTable.string(row.titleKey),
+                        identifier: row.action.route.rawValue,
+                        title: LocalizationTable.string(row.action.titleKey),
                         options: [.foreground],
                     ),
                 ],
@@ -52,6 +73,30 @@ public enum NotificationCategory {
             )
         }
         UNUserNotificationCenter.current().setNotificationCategories(Set(categories))
+    }
+}
+
+public struct NotificationResponse: Sendable {
+    public let route: NotificationRoute
+    public let taskID: TaskID?
+    public let outputURL: URL?
+
+    @MainActor
+    public init?(_ response: UNNotificationResponse) {
+        let action = response.actionIdentifier
+        if action == UNNotificationDefaultActionIdentifier {
+            route = .showTask
+        } else if let parsed = NotificationRoute(rawValue: action) {
+            route = parsed
+        } else {
+            return nil
+        }
+
+        let userInfo = response.notification.request.content.userInfo
+        taskID = (userInfo["taskID"] as? String)
+            .flatMap(UUID.init(uuidString:))
+            .map { TaskID($0) }
+        outputURL = (userInfo["outputURL"] as? String).flatMap(URL.init(string:))
     }
 }
 
@@ -109,24 +154,24 @@ private enum LiveNotificationCenter {
 
     static func authorizationStatus() async -> Authorization {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
-        switch settings.authorizationStatus {
+        return switch settings.authorizationStatus {
         case .notDetermined:
-            return .notDetermined
+            .notDetermined
 
         case .denied:
-            return .denied
+            .denied
 
         case .authorized:
-            return .authorized
+            .authorized
 
         case .provisional:
-            return .provisional
+            .provisional
 
         case .ephemeral:
-            return .ephemeral
+            .ephemeral
 
         @unknown default:
-            return .notDetermined
+            .notDetermined
         }
     }
 
@@ -156,7 +201,7 @@ private enum LiveNotificationCenter {
         if isFailure {
             content.sound = .default
         }
-        var userInfo: [AnyHashable: Any] = [:]
+        var userInfo: [AnyHashable: Any] = ["taskID": taskIdentifier]
         if let outputURL = notification.outputURL?.absoluteString {
             userInfo["outputURL"] = outputURL
         }

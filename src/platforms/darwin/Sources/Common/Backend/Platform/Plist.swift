@@ -14,13 +14,20 @@ package enum PreferenceValue: Hashable, Sendable {
 
 extension PreferenceValue {
     package init?(propertyList value: Any) {
-        if let number = value as? NSNumber {
-            self = Self.bridge(number)
-            return
-        }
         guard let bridged = Self.bridge(value) else { return nil }
 
         self = bridged
+    }
+
+    static func dictionary(fromPropertyList data: Data) -> [String: Self]? {
+        guard let contents = (unsafe try? PropertyListSerialization.propertyList(
+            from: data,
+            options: [],
+            format: nil,
+        )) as? [String: Any]
+        else { return nil }
+
+        return contents.compactMapValues(Self.init(propertyList:))
     }
 
     private static func bridge(_ number: NSNumber) -> Self {
@@ -45,6 +52,9 @@ extension PreferenceValue {
 
     private static func bridge(_ value: Any) -> Self? {
         switch value {
+        case let number as NSNumber:
+            return Self.bridge(number)
+
         case let value as String:
             return .string(value)
 

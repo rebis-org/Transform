@@ -2826,6 +2826,58 @@
         }
       }
     },
+    "command.log" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Live Log"
+          }
+        },
+        "zh-Hans-CN" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实时日志"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即時日誌"
+          }
+        }
+      }
+    },
+    "command.logTooltip" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open a read-only live view of the app log"
+          }
+        },
+        "zh-Hans-CN" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开应用日志的实时只读视图"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟應用程式日誌的即時唯讀檢視"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟應用程式日誌的即時唯讀檢視"
+          }
+        }
+      }
+    },
     "command.mountFinder" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3488,7 +3540,7 @@
         "en-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "English (UK)"
+            "value" : "English (United Kingdom)"
           }
         }
       }
@@ -3499,7 +3551,7 @@
         "en-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "English (US)"
+            "value" : "English (United States)"
           }
         }
       }
@@ -11507,19 +11559,25 @@
         "en-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Accessible after first unlock"
+            "value" : "Accessible after first unlock, on this device"
           }
         },
         "zh-Hans-CN" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "首次解锁之后可以访问"
+            "value" : "首次解锁之后可以访问，以该设备为限"
           }
         },
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "首次解鎖之後可以訪問"
+            "value" : "首次解鎖之後可以訪問，以該裝置為限"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "首次解鎖之後可以訪問，以該裝置為限"
           }
         }
       }
@@ -13493,6 +13551,93 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "包含"
+          }
+        }
+      }
+    },
+    "settings.contextTrim" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When the context is full"
+          }
+        },
+        "zh-Hans-CN" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文占满时"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文佔滿時"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上下文佔滿時"
+          }
+        }
+      }
+    },
+    "settings.contextTrim.dropOldest" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard oldest turns"
+          }
+        },
+        "zh-Hans-CN" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "丢弃旧轮次"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捨棄舊輪次"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捨棄舊輪次"
+          }
+        }
+      }
+    },
+    "settings.contextTrim.summarize" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Summarize older turns"
+          }
+        },
+        "zh-Hans-CN" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "摘要旧轮次"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "摘要舊輪次"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "摘要舊輪次"
           }
         }
       }
@@ -15940,6 +16085,35 @@
         }
       }
     },
+    "settings.group.integration" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Integration"
+          }
+        },
+        "zh-Hans-CN" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "集成"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "整合"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "整合"
+          }
+        }
+      }
+    },
     "settings.groupDirectoriesFirst" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16436,6 +16610,29 @@
         }
       }
     },
+    "settings.logEmpty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No records at this level."
+          }
+        },
+        "zh-Hans-CN" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前级别没有日志记录。"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "當前級別沒有日誌記錄。"
+          }
+        }
+      }
+    },
     "settings.logExportWindow" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16484,6 +16681,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "日誌"
+          }
+        }
+      }
+    },
+    "settings.logLevel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Level"
+          }
+        },
+        "zh-Hans-CN" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "级别"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "級別"
           }
         }
       }
@@ -16696,19 +16916,19 @@
         "en-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Minimum log level"
+            "value" : "Level"
           }
         },
         "zh-Hans-CN" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最低日志级别"
+            "value" : "级别"
           }
         },
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最低日誌級別"
+            "value" : "級別"
           }
         }
       }
@@ -20627,6 +20847,12 @@
             "state" : "translated",
             "value" : "標準"
           }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標準"
+          }
         }
       }
     },
@@ -21635,23 +21861,6 @@
         }
       }
     },
-    "settings.sidebar.formats" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en-US" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formats"
-          }
-        },
-        "zh-Hans-CN" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "格式"
-          }
-        }
-      }
-    },
     "settings.skip" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21705,6 +21914,35 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "降序"
+          }
+        }
+      }
+    },
+    "settings.sortDirection" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en-US" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sort Direction"
+          }
+        },
+        "zh-Hans-CN" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排序方向"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排序方向"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排序方向"
           }
         }
       }

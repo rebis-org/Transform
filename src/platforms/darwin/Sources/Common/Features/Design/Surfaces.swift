@@ -53,6 +53,15 @@ extension View {
             },
         )
     }
+
+    @ContentBuilder
+    package func accessibilityIdentifier(_ identifier: String?) -> some View {
+        if let identifier {
+            accessibilityIdentifier(identifier)
+        } else {
+            self
+        }
+    }
 }
 
 private struct ContainerContentMargins: ViewModifier {
@@ -153,33 +162,36 @@ private struct FeedbackGate<Value: Equatable, Effect: ViewModifier>: ViewModifie
     }
 }
 
-private struct ShakeOffset: ViewModifier, Animatable {
-    var tick: CGFloat
+private protocol TickEffect: ViewModifier, Animatable {
+    var tick: CGFloat { get set }
+}
 
+extension TickEffect {
     var animatableData: CGFloat {
         get { tick }
         set { tick = newValue }
     }
 
+    var phase: CGFloat {
+        tick - floor(tick)
+    }
+}
+
+private struct ShakeOffset: @MainActor TickEffect {
+    var tick: CGFloat
+
     func body(content: Content) -> some View {
-        let phase = tick - floor(tick)
         content.offset(x: sin(phase * 4 * CGFloat.pi) * 5 * (1 - phase))
     }
 }
 
-private struct ShineSweep: ViewModifier, Animatable {
+private struct ShineSweep: @MainActor TickEffect {
     var tick: CGFloat
-
-    var animatableData: CGFloat {
-        get { tick }
-        set { tick = newValue }
-    }
 
     @Environment(\.layoutDirection)
     private var direction
 
     func body(content: Content) -> some View {
-        let phase = tick - floor(tick)
         content
             .overlay {
                 GeometryReader { proxy in
@@ -276,19 +288,33 @@ package struct WorkbenchCard<Content: View>: View {
         content
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Dimensions.Card.padding)
-            .glassSurface(
-                in: RoundedRectangle(cornerRadius: Dimensions.Radius.card, style: .continuous),
-                fill: surface,
-            )
+            .glassSurface(in: RoundedRectangle.card, fill: surface)
+    }
+}
+
+package enum CardProminence: Hashable {
+    case prominent
+    case subtle
+
+    fileprivate struct Appearance {
+        let showsIcon: Bool
+        let font: Font
+        let style: AnyShapeStyle
+    }
+
+    private static let appearances: [Self: Appearance] = [
+        .prominent: Appearance(showsIcon: true, font: .headline, style: AnyShapeStyle(.primary)),
+        .subtle: Appearance(showsIcon: false, font: .callout.weight(.medium), style: AnyShapeStyle(.secondary)),
+    ]
+
+    fileprivate var appearance: Appearance {
+        Self.appearances[self] ?? Appearance(showsIcon: true, font: .headline, style: AnyShapeStyle(.primary))
     }
 }
 
 @MemberwiseInit(access: "private")
 package struct CardHeader<Trailing: View>: View {
-    package enum Prominence {
-        case prominent
-        case subtle
-    }
+    package typealias Prominence = CardProminence
 
     let title: String
     let systemImage: String?
@@ -313,15 +339,16 @@ package struct CardHeader<Trailing: View>: View {
     }
 
     package var body: some View {
-        HStack(spacing: Dimensions.Layout.base) {
-            if let systemImage, prominence == .prominent {
+        let appearance = prominence.appearance
+        return HStack(spacing: Dimensions.Layout.base) {
+            if let systemImage, appearance.showsIcon {
                 Image(systemName: systemImage)
                     .accessibilityHidden(true)
             }
 
             Text(title)
-                .font(prominence == .subtle ? .callout.weight(.medium) : .headline)
-                .foregroundStyle(prominence == .subtle ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+                .font(appearance.font)
+                .foregroundStyle(appearance.style)
 
             Spacer(minLength: Dimensions.Layout.section)
 
@@ -331,56 +358,34 @@ package struct CardHeader<Trailing: View>: View {
     }
 }
 
-private struct SheetTitleBar: View {
-    let title: String
-    let subject: String?
+package struct SheetSizing {
+    package var minWidth: CGFloat?
+    package var minHeight: CGFloat?
 
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Dimensions.Layout.base) {
-            Text(title)
-                .font(.headline)
-
-            if let subject {
-                Text(subject)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-
-            Spacer(minLength: 0)
-        }
+    package static var editor: Self {
+        Self(
+            minWidth: Dimensions.EditorSheet.minWidth,
+            minHeight: Dimensions.EditorSheet.minHeight,
+        )
     }
 }
 
-private struct SheetActionBar<Secondary: View>: View {
-    let outcome: String?
-    let primaryTitle: String
-    let isPrimaryEnabled: Bool
-    let onPrimary: () -> Void
-    let onCancel: () -> Void
-    @ContentBuilder var secondary: Secondary
+private struct SheetSizingModifier: ViewModifier {
+    let sizing: SheetSizing?
 
-    var body: some View {
-        HStack(spacing: Dimensions.Layout.base) {
-            if let outcome {
-                Text(outcome)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-
-            Spacer(minLength: Dimensions.Layout.base)
-
-            secondary
-
-            Button(#localized("common.cancel"), role: .cancel, action: onCancel)
-                .keyboardShortcut(.cancelAction)
-
-            Button(primaryTitle, action: onPrimary)
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.defaultAction)
-                .disabled(!isPrimaryEnabled)
+    func body(content: Content) -> some View {
+        if let sizing {
+            #if canImport(AppKit)
+                content
+                    .frame(width: sizing.minWidth)
+                    .frame(minHeight: sizing.minHeight)
+            #else
+                content
+                    .adaptiveSheetWidth(minWidth: sizing.minWidth)
+                    .frame(minHeight: sizing.minHeight)
+            #endif
+        } else {
+            content
         }
     }
 }
@@ -391,6 +396,7 @@ package struct SheetFrame<Body: View, Secondary: View>: View {
     let outcome: String?
     let primaryTitle: String
     let isPrimaryEnabled: Bool
+    let sizing: SheetSizing?
     let onPrimary: () -> Void
     let onCancel: () -> Void
     @ContentBuilder var secondary: Secondary
@@ -402,6 +408,7 @@ package struct SheetFrame<Body: View, Secondary: View>: View {
         outcome: String? = nil,
         primaryTitle: String,
         isPrimaryEnabled: Bool = true,
+        sizing: SheetSizing? = nil,
         onPrimary: @escaping () -> Void,
         onCancel: @escaping () -> Void,
         @ContentBuilder secondary: () -> Secondary,
@@ -412,6 +419,7 @@ package struct SheetFrame<Body: View, Secondary: View>: View {
         self.outcome = outcome
         self.primaryTitle = primaryTitle
         self.isPrimaryEnabled = isPrimaryEnabled
+        self.sizing = sizing
         self.onPrimary = onPrimary
         self.onCancel = onCancel
         self.secondary = secondary()
@@ -419,6 +427,11 @@ package struct SheetFrame<Body: View, Secondary: View>: View {
     }
 
     package var body: some View {
+        surface
+            .modifier(SheetSizingModifier(sizing: sizing))
+    }
+
+    private var surface: some View {
         VStack(spacing: 0) {
             header
 
@@ -433,24 +446,47 @@ package struct SheetFrame<Body: View, Secondary: View>: View {
     }
 
     private var header: some View {
-        SheetTitleBar(title: title, subject: subject)
-            .padding(.horizontal, Dimensions.Layout.sheet)
-            .padding(.top, Dimensions.Layout.sheet)
-            .padding(.bottom, Dimensions.Layout.spacious)
+        HStack(alignment: .firstTextBaseline, spacing: Dimensions.Layout.base) {
+            Text(title)
+                .font(.headline)
+
+            if let subject {
+                Text(subject)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Dimensions.Layout.sheet)
+        .padding(.top, Dimensions.Layout.sheet)
+        .padding(.bottom, Dimensions.Layout.spacious)
     }
 
     private var footer: some View {
         VStack(spacing: 0) {
             Divider()
 
-            SheetActionBar(
-                outcome: outcome,
-                primaryTitle: primaryTitle,
-                isPrimaryEnabled: isPrimaryEnabled,
-                onPrimary: onPrimary,
-                onCancel: onCancel,
-            ) {
+            HStack(spacing: Dimensions.Layout.base) {
+                if let outcome {
+                    Text(outcome)
+                        .captionText()
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+
+                Spacer(minLength: Dimensions.Layout.base)
+
                 secondary
+
+                Button(#localized("common.cancel"), role: .cancel, action: onCancel)
+                    .keyboardShortcut(.cancelAction)
+
+                Button(primaryTitle, action: onPrimary)
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!isPrimaryEnabled)
             }
             .padding(.horizontal, Dimensions.Layout.sheet)
             .padding(.vertical, Dimensions.Layout.spacious)
@@ -465,6 +501,7 @@ extension SheetFrame where Secondary == EmptyView {
         outcome: String? = nil,
         primaryTitle: String,
         isPrimaryEnabled: Bool = true,
+        sizing: SheetSizing? = nil,
         onPrimary: @escaping () -> Void,
         onCancel: @escaping () -> Void,
         @ContentBuilder content: () -> Body,
@@ -475,101 +512,7 @@ extension SheetFrame where Secondary == EmptyView {
             outcome: outcome,
             primaryTitle: primaryTitle,
             isPrimaryEnabled: isPrimaryEnabled,
-            onPrimary: onPrimary,
-            onCancel: onCancel,
-            secondary: { EmptyView() },
-            content: content,
-        )
-    }
-}
-
-package struct FormSheet<Content: View, Secondary: View>: View {
-    let title: String
-    let subject: String?
-    let outcome: String?
-    let primaryTitle: String
-    let isPrimaryEnabled: Bool
-    let minWidth: CGFloat
-    let minHeight: CGFloat
-    let onPrimary: () -> Void
-    let onCancel: () -> Void
-    @ContentBuilder var secondary: Secondary
-    @ContentBuilder var content: Content
-
-    package init(
-        title: String,
-        subject: String? = nil,
-        outcome: String? = nil,
-        primaryTitle: String,
-        isPrimaryEnabled: Bool = true,
-        minWidth: CGFloat = Dimensions.EditorSheet.minWidth,
-        minHeight: CGFloat = Dimensions.EditorSheet.minHeight,
-        onPrimary: @escaping () -> Void,
-        onCancel: @escaping () -> Void,
-        @ContentBuilder secondary: () -> Secondary,
-        @ContentBuilder content: () -> Content,
-    ) {
-        self.title = title
-        self.subject = subject
-        self.outcome = outcome
-        self.primaryTitle = primaryTitle
-        self.isPrimaryEnabled = isPrimaryEnabled
-        self.minWidth = minWidth
-        self.minHeight = minHeight
-        self.onPrimary = onPrimary
-        self.onCancel = onCancel
-        self.secondary = secondary()
-        self.content = content()
-    }
-
-    package var body: some View {
-        let frame = SheetFrame(
-            title: title,
-            subject: subject,
-            outcome: outcome,
-            primaryTitle: primaryTitle,
-            isPrimaryEnabled: isPrimaryEnabled,
-            onPrimary: onPrimary,
-            onCancel: onCancel,
-            secondary: { secondary },
-            content: { content },
-        )
-
-        Group {
-            #if canImport(AppKit)
-                frame
-                    .frame(width: minWidth)
-                    .frame(minHeight: minHeight)
-            #else
-                frame
-                    .adaptiveSheetWidth(minWidth: minWidth)
-                    .frame(minHeight: minHeight)
-            #endif
-        }
-    }
-}
-
-extension FormSheet where Secondary == EmptyView {
-    package init(
-        title: String,
-        subject: String? = nil,
-        outcome: String? = nil,
-        primaryTitle: String,
-        isPrimaryEnabled: Bool = true,
-        minWidth: CGFloat = Dimensions.EditorSheet.minWidth,
-        minHeight: CGFloat = Dimensions.EditorSheet.minHeight,
-        onPrimary: @escaping () -> Void,
-        onCancel: @escaping () -> Void,
-        @ContentBuilder content: () -> Content,
-    ) {
-        self.init(
-            title: title,
-            subject: subject,
-            outcome: outcome,
-            primaryTitle: primaryTitle,
-            isPrimaryEnabled: isPrimaryEnabled,
-            minWidth: minWidth,
-            minHeight: minHeight,
+            sizing: sizing,
             onPrimary: onPrimary,
             onCancel: onCancel,
             secondary: { EmptyView() },
@@ -603,7 +546,7 @@ private struct AdaptiveSheetWidthModifier: ViewModifier {
     let idealWidth: CGFloat?
     let maxWidth: CGFloat?
 
-    package func body(content: Content) -> some View {
+    func body(content: Content) -> some View {
         let cap = maxWidth ?? idealWidth ?? minWidth
         return content.frame(
             minWidth: sizeClass == .compact ? nil : minWidth,
@@ -618,17 +561,44 @@ private struct AdaptiveSheetHeightModifier: ViewModifier {
     let minHeight: CGFloat?
     let maxHeight: CGFloat?
 
-    package init(height: Binding<CGFloat>, minHeight: CGFloat? = nil, maxHeight: CGFloat? = nil) {
+    init(height: Binding<CGFloat>, minHeight: CGFloat? = nil, maxHeight: CGFloat? = nil) {
         _height = height
         self.minHeight = minHeight
         self.maxHeight = maxHeight
     }
 
-    package func body(content: Content) -> some View {
+    func body(content: Content) -> some View {
         content
             .frame(height: height)
             .id(height)
             .background(content.modifier(IdealHeightReader(height: $height, minHeight: minHeight, maxHeight: maxHeight)))
+    }
+}
+
+private struct IdealHeightReader: ViewModifier {
+    @Binding var height: CGFloat
+    let minHeight: CGFloat?
+    let maxHeight: CGFloat?
+
+    init(height: Binding<CGFloat>, minHeight: CGFloat? = nil, maxHeight: CGFloat? = nil) {
+        _height = height
+        self.minHeight = minHeight
+        self.maxHeight = maxHeight
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityHidden(true)
+            .accessibilityElement(children: .ignore)
+            .fixedSize(horizontal: false, vertical: true)
+            .opacity(0)
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { ideal in
+                let floor = minHeight ?? 0
+                let ceiling = max(maxHeight ?? .infinity, floor)
+                height = min(max(ideal, floor), ceiling)
+            }
     }
 }
 
@@ -678,33 +648,6 @@ package struct AdaptiveLineText: View {
                         .modifier(IdealHeightReader(height: $idealHeight))
                 }
                 .accessibilityHidden(true)
-            }
-    }
-}
-
-package struct IdealHeightReader: ViewModifier {
-    @Binding var height: CGFloat
-    let minHeight: CGFloat?
-    let maxHeight: CGFloat?
-
-    package init(height: Binding<CGFloat>, minHeight: CGFloat? = nil, maxHeight: CGFloat? = nil) {
-        _height = height
-        self.minHeight = minHeight
-        self.maxHeight = maxHeight
-    }
-
-    package func body(content: Content) -> some View {
-        content
-            .accessibilityHidden(true)
-            .accessibilityElement(children: .ignore)
-            .fixedSize(horizontal: false, vertical: true)
-            .opacity(0)
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.height
-            } action: { ideal in
-                let floor = minHeight ?? 0
-                let ceiling = max(maxHeight ?? .infinity, floor)
-                height = min(max(ideal, floor), ceiling)
             }
     }
 }
@@ -832,8 +775,7 @@ private struct FailureState: View {
 
             if let detail {
                 Text(verbatim: detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .captionText()
                     .multilineTextAlignment(.leading)
             }
 

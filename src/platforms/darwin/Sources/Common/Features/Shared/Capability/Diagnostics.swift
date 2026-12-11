@@ -4,7 +4,6 @@ import Macros
 
 @Client
 public struct DiagnosticsClient: Sendable {
-    public var hasArchivedCrashReport: @Sendable () -> Bool = { false }
     public var prepareSupportReport: @Sendable () async throws -> SupportReport
     public var exportBundle:
         @Sendable (_ destination: URL, _ options: DiagnosticBundleOptions) async throws -> Void
@@ -13,9 +12,6 @@ public struct DiagnosticsClient: Sendable {
 
 extension DiagnosticsClient {
     public static let liveValue = Self(
-        hasArchivedCrashReport: {
-            !ReportCatalog.all().isEmpty
-        },
         prepareSupportReport: {
             try await SupportReportBuilder.build()
         },

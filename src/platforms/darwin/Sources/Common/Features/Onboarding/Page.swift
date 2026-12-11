@@ -5,16 +5,12 @@ import Shared
 import TipKit
 
 public struct OnboardingSidebarBadge: View {
-    public init() {}
-
     @State private var currentStep = OnboardingParameter.currentStep
     @State private var isPopoverPresented = false
 
-    public var body: some View {
-        badgeBody
-    }
+    public init() {}
 
-    @ContentBuilder private var badgeBody: some View {
+    public var body: some View {
         let step = OnboardingStep(rawValue: currentStep) ?? .completed
         if step != .completed {
             Button {
@@ -39,7 +35,6 @@ public struct OnboardingSidebarBadge: View {
             ) {
                 OnboardingBadgePopover(
                     step: step,
-                    currentStep: $currentStep,
                     isPresented: $isPopoverPresented,
                 )
             }
@@ -76,17 +71,30 @@ public struct OnboardingSidebarBadge: View {
 
 private struct OnboardingBadgePopover: View {
     let step: OnboardingStep
-    @Binding var currentStep: Int
     @Binding var isPresented: Bool
 
     var body: some View {
         let tip = step.tip
         VStack(alignment: .leading, spacing: Dimensions.Layout.spacious) {
-            OnboardingTipContent(
-                image: tip.image,
-                title: tip.title,
-                message: tip.message,
-            )
+            HStack(alignment: .top, spacing: Dimensions.Layout.spacious) {
+                if let image = tip.image {
+                    image
+                        .font(.title2)
+                        .foregroundStyle(Color.accentColor)
+                        .symbolEffectAppearIfAllowed(isActive: true)
+                }
+                VStack(alignment: .leading, spacing: Dimensions.Layout.compact) {
+                    tip.title
+                        .font(.headline)
+                    if let message = tip.message {
+                        message
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
 
             HStack(spacing: 0) {
                 Spacer(minLength: 0)
@@ -102,36 +110,6 @@ private struct OnboardingBadgePopover: View {
             }
         }
         .padding()
-    }
-}
-
-struct OnboardingTipContent: View {
-    let image: Image?
-    let title: Text?
-    let message: Text?
-
-    var body: some View {
-        HStack(alignment: .top, spacing: Dimensions.Layout.spacious) {
-            if let image {
-                image
-                    .font(.title2)
-                    .foregroundStyle(Color.accentColor)
-                    .symbolEffectAppearIfAllowed(isActive: true)
-            }
-            VStack(alignment: .leading, spacing: Dimensions.Layout.compact) {
-                if let title {
-                    title
-                        .font(.headline)
-                }
-                if let message {
-                    message
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: 0)
-        }
     }
 }
 

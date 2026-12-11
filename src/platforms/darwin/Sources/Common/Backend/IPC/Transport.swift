@@ -1,9 +1,116 @@
 public import Foundation
+import Macros
 import Substrate
 
 #if canImport(Security)
     import Security
 #endif
+
+public enum ActionRequest: String, Codable, Sendable {
+    case open = "open"
+    case decompress = "decompress"
+    case unarchive = "unarchive"
+    case compress = "compress"
+    case archive = "archive"
+}
+
+@MemberwiseEquatable
+public struct ActionExtensionRequest: Codable, Equatable, Sendable {
+    public static let currentVersion = 2
+
+    public let version: Int
+    public let action: ActionRequest
+
+    public let paths: [Path]
+
+    public let destinationPath: Path?
+    public let sourceBookmarks: [Data]
+    public let destinationBookmark: Data?
+
+    @EqualityExcluded public let createdAt: Date?
+
+    public init(
+        action: ActionRequest,
+        fileURLs: [URL],
+        destination: URL? = nil,
+        createBookmarks: Bool = true,
+    ) {
+        version = Self.currentVersion
+        self.action = action
+        paths = fileURLs.map { Path(string: $0.path) }
+        destinationPath = destination.map { Path(string: $0.path) }
+        createdAt = Date()
+        if createBookmarks {
+            let bookmarks = fileURLs.map { Self.makeBookmark(for: $0) }.compactMap(\.self)
+
+            sourceBookmarks = bookmarks.count == fileURLs.count ? bookmarks : []
+            destinationBookmark = destination.flatMap { Self.makeBookmark(for: $0) }
+        } else {
+            sourceBookmarks = []
+            destinationBookmark = nil
+        }
+    }
+
+    private static func makeBookmark(for url: URL) -> Data? {
+        do {
+            return try url.bookmarkData(options: URL.BookmarkCreationOptions.securityScopedBookmarkOptions)
+        } catch {
+            Logs.emit(
+                "sandbox.bookmark.storeFailed",
+                category: .sandbox,
+                level: .error,
+                message: failure("store bookmark", mask(url.fileSystemPath)),
+                fields: ["target": .text(mask(url.fileSystemPath))],
+                error: error,
+            )
+            return nil
+        }
+    }
+
+    public var resolvedSourceURLs: [URL] {
+        guard !sourceBookmarks.isEmpty, sourceBookmarks.count == paths.count else {
+            return paths.map(\.url)
+        }
+
+        return zip(paths, sourceBookmarks).map { path, bookmark in
+            Self.resolveBookmark(bookmark)?.url ?? path.url
+        }
+    }
+
+    public var resolvedDestinationURL: URL? {
+        if let destinationBookmark, let resolved = Self.resolveBookmark(destinationBookmark) {
+            return resolved.url
+        }
+        return destinationPath?.url
+    }
+
+    fileprivate static func resolveBookmark(_ data: Data) -> (url: URL, data: Data)? {
+        var isStale = false
+        guard let url = try? URL(
+            resolvingBookmarkData: data,
+            options: URL.BookmarkResolutionOptions.securityScopedResolutionOptions,
+            bookmarkDataIsStale: &isStale,
+        ) else { return nil }
+        guard isStale, let refreshed = Bookmarks.refreshedBookmarkData(for: url) else { return (url, data) }
+
+        Bookmarks.shared.store(refreshed, for: url)
+        return (url, refreshed)
+    }
+}
+
+extension Bookmarks {
+    public func storeBookmarks(from request: ActionExtensionRequest) {
+        for bookmark in request.sourceBookmarks {
+            guard let resolved = ActionExtensionRequest.resolveBookmark(bookmark) else { continue }
+
+            store(resolved.data, for: resolved.url)
+        }
+        if let bookmark = request.destinationBookmark,
+           let resolved = ActionExtensionRequest.resolveBookmark(bookmark) {
+            store(resolved.data, for: resolved.url)
+        }
+    }
+}
 
 public enum TransportError: Error, DescribedError, ErrorChain, Sendable {
     case launchURLInvalid
@@ -13,12 +120,12 @@ public enum TransportError: Error, DescribedError, ErrorChain, Sendable {
 }
 
 public enum Transport {
-    static let launchHost = "command"
-    static let requestQueryItemName = "request"
     private static let defaultURLScheme = "dev.rebis.transform"
-    static let applicationGroupsEntitlementKey = "com.apple.security.application-groups"
-    static let appGroupIdentifierInfoKey = "ActionExtensionAppGroupIdentifier"
     private static let urlSchemeInfoKey = "ActionExtensionURLScheme"
+    fileprivate static let appGroupIdentifierInfoKey = "ActionExtensionAppGroupIdentifier"
+    private static let applicationGroupsEntitlementKey = "com.apple.security.application-groups"
+    fileprivate static let launchHost = "command"
+    fileprivate static let requestQueryItemName = "request"
 
     public static var urlScheme: String {
         cachedURLScheme
@@ -30,18 +137,8 @@ public enum Transport {
         cachedAppGroupIdentifier
     }
 
-    static var logFields: Fields {
+    fileprivate static var logFields: Fields {
         ["bundle": .text(bundleIdentifier), "appGroup": .text(appGroupIdentifier ?? "<missing>")]
-    }
-
-    static func unavailable(_ reason: String) -> TransportError {
-        Logs.emit(
-            "ipc.unavailable",
-            category: .ipc,
-            level: .debug,
-            fields: logFields.merging(["reason": .text(reason)]) { _, new in new },
-        )
-        return .transportUnavailable
     }
 
     public static func canHandle(_ url: URL) -> Bool {
@@ -58,93 +155,53 @@ public enum Transport {
         let handoff = try Handoff.make()
         handoff.purge(now: Date())
         let requestIdentifier = try handoff.stage(request)
-        let launchURL = try makeLaunchURL(forRequestIdentifier: requestIdentifier)
-        Logs.emit(
-            "ipc.request.staged",
-            category: .ipc,
-            level: .debug,
-            fields: logFields.merging(["action": .text(request.action.rawValue)]) { _, new in new },
-        )
+        guard let launchURL = LaunchURL.make(requestIdentifier: requestIdentifier) else {
+            throw TransportError.launchURLInvalid
+        }
+
+        log("ipc.request.staged", action: request.action)
         return launchURL
     }
 
     public static func consumeRequest(from launchURL: URL) throws -> ActionExtensionRequest {
-        guard let requestIdentifier = requestIdentifier(from: launchURL) else {
+        guard let requestIdentifier = LaunchURL.identifier(from: launchURL) else {
             throw TransportError.launchURLInvalid
         }
 
         let request = try Handoff.make().consume(requestIdentifier)
-        Logs.emit(
-            "ipc.request.consumed",
-            category: .ipc,
-            level: .debug,
-            fields: logFields.merging(["action": .text(request.action.rawValue)]) { _, new in new },
-        )
+        log("ipc.request.consumed", action: request.action)
         return request
     }
 
     public static func discardRequest(for launchURL: URL) {
-        guard let requestIdentifier = requestIdentifier(from: launchURL),
-              let handoff = try? Handoff.make()
-        else { return }
+        guard let requestIdentifier = LaunchURL.identifier(from: launchURL) else { return }
 
-        handoff.discard(requestIdentifier)
+        channel?.discard(requestIdentifier)
     }
 
     public static func purgeStaleRequests(now: Date = Date()) {
-        guard let handoff = try? Handoff.make() else { return }
-
-        handoff.purge(now: now)
+        channel?.purge(now: now)
     }
 
     public static func recordHandoffFailure(_ error: any Error) {
-        guard let handoff = try? Handoff.make() else { return }
-
-        handoff.recordFailure(error)
+        channel?.recordFailure(error)
     }
 
     public static func takeHandoffFailure() -> String? {
-        (try? Handoff.make())?.takeFailure()
+        channel?.takeFailure()
     }
 
-    static func requestIdentifier(from launchURL: URL) -> String? {
-        guard canHandle(launchURL),
-              let components = URLComponents(url: launchURL, resolvingAgainstBaseURL: false)
-        else {
-            return nil
-        }
-
-        return components.queryItems?.first { $0.name == requestQueryItemName }?.value
+    fileprivate static func unavailable(_ reason: String) -> TransportError {
+        Logs.emit(
+            "ipc.unavailable",
+            category: .ipc,
+            level: .debug,
+            fields: logFields.merging(["reason": .text(reason)]) { _, new in new },
+        )
+        return .transportUnavailable
     }
 
-    private static func makeLaunchURL(forRequestIdentifier requestIdentifier: String) throws -> URL {
-        var components = URLComponents()
-        components.scheme = urlScheme
-        components.host = launchHost
-        components.queryItems = [URLQueryItem(name: requestQueryItemName, value: requestIdentifier)]
-
-        guard let launchURL = components.url else {
-            throw TransportError.launchURLInvalid
-        }
-
-        return launchURL
-    }
-
-    private static func infoString(forKey key: String) -> String? {
-        (Bundle.main.object(forInfoDictionaryKey: key) as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static let cachedURLScheme = infoString(forKey: urlSchemeInfoKey) ?? defaultURLScheme
-    private static let cachedAppGroupIdentifier = infoString(forKey: appGroupIdentifierInfoKey)
-
-    private static var bundleIdentifier: String {
-        Bundle.main.bundleIdentifier ?? "<unknown>"
-    }
-
-    nonisolated(unsafe) private static let cachedSharedDefaults = appGroupIdentifier.flatMap { UserDefaults(suiteName: $0) }
-
-    static func hasRuntimeAppGroupEntitlement(_ appGroupIdentifier: String) -> Bool {
+    fileprivate static func hasRuntimeAppGroupEntitlement(_ appGroupIdentifier: String) -> Bool {
         #if os(macOS)
             guard let task = SecTaskCreateFromSelf(nil),
                   let entitlementsValue = SecTaskCopyValueForEntitlement(
@@ -164,13 +221,58 @@ public enum Transport {
             return true
         #endif
     }
+
+    private static var channel: Handoff? { try? Handoff.make() }
+
+    private static func log(_ event: String, action: ActionRequest) {
+        Logs.emit(
+            event,
+            category: .ipc,
+            level: .debug,
+            fields: logFields.merging(["action": .text(action.rawValue)]) { _, new in new },
+        )
+    }
+
+    private static func infoString(forKey key: String) -> String? {
+        (Bundle.main.object(forInfoDictionaryKey: key) as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static var bundleIdentifier: String {
+        Bundle.main.bundleIdentifier ?? "<unknown>"
+    }
+
+    fileprivate static let cachedURLScheme = infoString(forKey: urlSchemeInfoKey) ?? defaultURLScheme
+    fileprivate static let cachedAppGroupIdentifier = infoString(forKey: appGroupIdentifierInfoKey)
+
+    nonisolated(unsafe) fileprivate static let cachedSharedDefaults = appGroupIdentifier.flatMap { UserDefaults(suiteName: $0) }
+}
+
+private enum LaunchURL {
+    static func make(requestIdentifier: String) -> URL? {
+        var components = URLComponents()
+        components.scheme = Transport.urlScheme
+        components.host = Transport.launchHost
+        components.queryItems = [URLQueryItem(name: Transport.requestQueryItemName, value: requestIdentifier)]
+
+        return components.url
+    }
+
+    static func identifier(from url: URL) -> String? {
+        guard Transport.canHandle(url),
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        else {
+            return nil
+        }
+
+        return components.queryItems?.first { $0.name == Transport.requestQueryItemName }?.value
+    }
 }
 
 private struct Handoff {
     static let requestKeyPrefix = "ipc.request."
     private static let failureKey = "ipc.handoff.failure"
     private static let staleRequestLifetime: TimeInterval = 24 * 60 * 60
-
     private static let minimumCleanupAge: TimeInterval = 60
 
     let defaults: UserDefaults
@@ -185,7 +287,9 @@ private struct Handoff {
         #endif
 
         guard let appGroupIdentifier = Transport.appGroupIdentifier else {
-            throw Transport.unavailable("missing app group identifier infoKey=\(Transport.appGroupIdentifierInfoKey)")
+            throw Transport.unavailable(
+                "missing app group identifier infoKey=\(Transport.appGroupIdentifierInfoKey)",
+            )
         }
         guard Transport.hasRuntimeAppGroupEntitlement(appGroupIdentifier) else {
             throw Transport.unavailable("missing runtime app group entitlement appGroup=\(appGroupIdentifier)")
@@ -230,17 +334,8 @@ private struct Handoff {
             throw TransportError.missingPayload
         }
 
-        let request: ActionExtensionRequest
-        do {
-            request = try JSONDecoder().decode(ActionExtensionRequest.self, from: data)
-        } catch {
-            throw TransportError.invalidPayload
-        }
-        guard request.version == ActionExtensionRequest.currentVersion else {
-            throw TransportError.invalidPayload
-        }
-
-        if let createdAt = request.createdAt, isExpired(createdAt, now: Date()) {
+        let request = try Self.verified(data)
+        guard !Self.isExpired(request, now: Date()) else {
             throw TransportError.invalidPayload
         }
 
@@ -254,18 +349,17 @@ private struct Handoff {
 
     func purge(now: Date) {
         let keys = defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(Self.requestKeyPrefix) }
-        let limit = cleanupAge
+        let limit = Self.cleanupAge
         var removedCount = 0
         for key in keys {
             guard let data = defaults.data(forKey: key) else { continue }
-            guard let request = try? JSONDecoder().decode(ActionExtensionRequest.self, from: data),
-                  let createdAt = request.createdAt
-            else {
-                defaults.removeObject(forKey: key)
-                removedCount += 1
-                continue
-            }
-            guard now.timeIntervalSince(createdAt) >= limit else { continue }
+
+            let isStale = Self.payload(data)
+                .flatMap { request in
+                    request.createdAt.map { now.timeIntervalSince($0) >= limit }
+                }
+                ?? true
+            guard isStale else { continue }
 
             defaults.removeObject(forKey: key)
             removedCount += 1
@@ -292,18 +386,33 @@ private struct Handoff {
         return reason
     }
 
-    private var cleanupAge: TimeInterval {
-        let preference = StdKitExecutionPreferences.providerRequestMaxAge
-        guard preference > 0 else { return Self.staleRequestLifetime }
+    private static func verified(_ data: Data) throws -> ActionExtensionRequest {
+        guard let request = payload(data),
+              request.version == ActionExtensionRequest.currentVersion
+        else {
+            throw TransportError.invalidPayload
+        }
 
-        return max(preference, Self.minimumCleanupAge)
+        return request
     }
 
-    private func isExpired(_ date: Date, now: Date) -> Bool {
-        let preference = StdKitExecutionPreferences.providerRequestMaxAge
-        guard preference > 0 else { return false }
+    private static func payload(_ data: Data) -> ActionExtensionRequest? {
+        try? JSONDecoder().decode(ActionExtensionRequest.self, from: data)
+    }
 
-        return now.timeIntervalSince(date) >= max(preference, Self.minimumCleanupAge)
+    private static var cleanupAge: TimeInterval {
+        let preference = StdKitExecutionPreferences.providerRequestMaxAge
+        guard preference > 0 else { return staleRequestLifetime }
+
+        return max(preference, minimumCleanupAge)
+    }
+
+    private static func isExpired(_ request: ActionExtensionRequest, now: Date) -> Bool {
+        guard StdKitExecutionPreferences.providerRequestMaxAge > 0,
+              let createdAt = request.createdAt
+        else { return false }
+
+        return now.timeIntervalSince(createdAt) >= cleanupAge
     }
 
     private static func key(for requestIdentifier: String) -> String {

@@ -9,19 +9,12 @@ import UniformTypeIdentifiers
     import AppKit
 #endif
 
+@MemberwiseInit(access: "package")
 package struct DropZoneSection: View {
     @State private var isTargeted = false
     @State private var showSuccessCheckmark = false
     let onOpenURLs: ([URL]) -> Void
     var onTap: (() -> Void)?
-
-    package init(
-        onOpenURLs: @escaping ([URL]) -> Void,
-        onTap: (() -> Void)? = nil,
-    ) {
-        self.onOpenURLs = onOpenURLs
-        self.onTap = onTap
-    }
 
     package var body: some View {
         WorkbenchCard {
@@ -85,6 +78,7 @@ package struct DropZoneSection: View {
     }
 }
 
+@MemberwiseInit(access: "package")
 package struct ArchiveSearchSection: View {
     static let displayLimit = 50
     static let fetchLimit = 100
@@ -100,39 +94,13 @@ package struct ArchiveSearchSection: View {
     @State private var indexedArchiveCount = 0
     @State private var invalidQuery = false
 
-    package init(
-        scope: EntrySearchScope,
-        scopeArchives: [URL],
-        tuning: SearchTuning,
-        archiveCount: @escaping @Sendable () async -> Int,
-        scopedSearch: @escaping @Sendable (String, Int, [String]?) async -> EntryIndex.SearchOutcome,
-        onOpen: @escaping (URL) -> Void,
-    ) {
-        self.scope = scope
-        self.scopeArchives = scopeArchives
-        self.tuning = tuning
-        self.archiveCount = archiveCount
-        self.scopedSearch = scopedSearch
-        self.onOpen = onOpen
-    }
-
-    private var activeArchivePaths: [String]? {
+    private var selection: (paths: [String]?, count: Int) {
         switch scope {
         case .allIndexed:
-            nil
+            (nil, indexedArchiveCount)
 
         case .recentsOnly:
-            scopeArchives.map(\.path)
-        }
-    }
-
-    private var searchedArchiveCount: Int {
-        switch scope {
-        case .allIndexed:
-            indexedArchiveCount
-
-        case .recentsOnly:
-            scopeArchives.count
+            (scopeArchives.map(\.path), scopeArchives.count)
         }
     }
 
@@ -192,12 +160,7 @@ package struct ArchiveSearchSection: View {
                                             } label: {
                                                 ListRow(
                                                     hoverHighlight: true,
-                                                    padding: EdgeInsets(
-                                                        top: Dimensions.Row.verticalInset,
-                                                        leading: Dimensions.Layout.base,
-                                                        bottom: Dimensions.Row.verticalInset,
-                                                        trailing: Dimensions.Layout.base,
-                                                    ),
+                                                    padding: EdgeInsets.workbenchRow,
                                                     icon: {
                                                         Image(systemName: hit.isDirectory ? "folder" : "doc")
                                                             .accessibilityHidden(true)
@@ -229,7 +192,7 @@ package struct ArchiveSearchSection: View {
                     }
                 }
 
-                Text(#localized("home.searchScopeLld", Int64(searchedArchiveCount)))
+                Text(#localized("home.searchScopeLld", Int64(selection.count)))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -245,7 +208,7 @@ package struct ArchiveSearchSection: View {
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
 
-            switch await scopedSearch(term, Self.fetchLimit, activeArchivePaths) {
+            switch await scopedSearch(term, Self.fetchLimit, selection.paths) {
             case let .hits(hits):
                 guard !Task.isCancelled else { return }
 
@@ -269,8 +232,8 @@ package struct ArchiveSearchSection: View {
     }
 
     private static func parentPath(_ hit: EntryIndex.Hit) -> String {
-        let components = hit.entryPath.split(separator: "/").dropLast()
-        return components.isEmpty ? hit.entryPath : components.joined(separator: "/")
+        let parent = ArchivePath.parent(of: hit.entryPath)
+        return parent.isEmpty ? hit.entryPath : parent
     }
 }
 
@@ -372,12 +335,7 @@ package struct RecentArchiveRow: View, Equatable {
         } label: {
             ListRow(
                 hoverHighlight: true,
-                padding: EdgeInsets(
-                    top: Dimensions.Row.verticalInset,
-                    leading: Dimensions.Layout.base,
-                    bottom: Dimensions.Row.verticalInset,
-                    trailing: Dimensions.Layout.base,
-                ),
+                padding: EdgeInsets.workbenchRow,
                 icon: {
                     Image(systemName: "doc.zipper")
                         .accessibilityHidden(true)
@@ -415,7 +373,7 @@ package struct RecentArchiveRow: View, Equatable {
         .accessibilityHint(#localized("accessibility.opensThisArchive"))
     }
 
-    static func chromeContent(url: URL, metadata: RecentArchiveMetadata?) -> ListRowModel {
+    private static func chromeContent(url: URL, metadata: RecentArchiveMetadata?) -> ListRowModel {
         ListRowModel(
             title: url.lastPathComponent,
             caption: metadata?.modificationDate.map(Formatting.relativeDate)
@@ -433,7 +391,18 @@ package struct RecentArchiveRow: View, Equatable {
     }
 }
 
-package func abbreviateHome(in path: String) -> String {
+extension EdgeInsets {
+    fileprivate static var workbenchRow: EdgeInsets {
+        EdgeInsets(
+            top: Dimensions.Row.verticalInset,
+            leading: Dimensions.Layout.base,
+            bottom: Dimensions.Row.verticalInset,
+            trailing: Dimensions.Layout.base,
+        )
+    }
+}
+
+private func abbreviateHome(in path: String) -> String {
     guard let pw = unsafe getpwuid(getuid()) else { return path }
 
     let home = unsafe String(cString: pw.pointee.pw_dir)

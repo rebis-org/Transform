@@ -20,6 +20,12 @@ public enum ArchiveEncryption: Equatable, Sendable {
     case encrypted(readableEntries: Bool)
 }
 
+extension ArchiveEncryption {
+    var isEncrypted: Bool {
+        if case .encrypted = self { true } else { false }
+    }
+}
+
 struct OperationForm: Sendable {
     enum Source: Sendable {
         case multiple
@@ -38,11 +44,9 @@ struct OperationForm: Sendable {
         case decompression
     }
 
-    enum Naming: Sendable {
-        case archive
-        case compress
-        case decompress
-        case directory
+    enum Secondary: Sendable {
+        case savePreset
+        case absent
     }
 
     enum Presets: Sendable, Equatable {
@@ -52,82 +56,140 @@ struct OperationForm: Sendable {
         case absent
     }
 
+    struct Destination: Sendable {
+        enum Base: Sendable {
+            case sourceStem
+            case sourceFileName
+        }
+
+        enum ExtensionPolicy: Sendable {
+            case formatPreferred(fallback: String)
+            case asIs
+        }
+
+        let titleKey: String
+        let base: Base?
+        let stylesName: Bool
+        let fallbackKey: String?
+        let extensionPolicy: ExtensionPolicy
+    }
+
     let source: Source
     let format: FormatRow
-    let destinationTitleKey: String
+    let destination: Destination
     let options: Options
-    let naming: Naming
+    let secondary: Secondary
     let presets: Presets
     let progressTitleKey: String
     let width: CGFloat
     let showsCapacityGauge: Bool
     let showsPresetChooser: Bool
-    let showsSavePreset: Bool
+    let probesEncryption: Bool
+    let reportsCapacity: Bool
+    let producedDirectoryHint: Bool
+    let showsPlanningBound: Bool
+}
+
+extension OperationForm {
+    static let rows: [OperationKind: OperationForm] = [
+        .archive: OperationForm(
+            source: .multiple,
+            format: .picker(titleKey: "common.format"),
+            destination: Destination(
+                titleKey: "sheet.destination",
+                base: .sourceStem,
+                stylesName: true,
+                fallbackKey: "sheet.archive",
+                extensionPolicy: .formatPreferred(fallback: "archive"),
+            ),
+            options: .compression,
+            secondary: .savePreset,
+            presets: .archive,
+            progressTitleKey: "operation.archiving",
+            width: Dimensions.OperationSheet.archiveWidth,
+            showsCapacityGauge: false,
+            showsPresetChooser: false,
+            probesEncryption: false,
+            reportsCapacity: false,
+            producedDirectoryHint: false,
+            showsPlanningBound: false,
+        ),
+        .compress: OperationForm(
+            source: .single(titleKey: "sheet.sourceFile", emptyKey: "sheet.sourceFile.empty"),
+            format: .picker(titleKey: "sheet.codec"),
+            destination: Destination(
+                titleKey: "sheet.destination",
+                base: .sourceFileName,
+                stylesName: true,
+                fallbackKey: "sheet.archive",
+                extensionPolicy: .formatPreferred(fallback: "archive"),
+            ),
+            options: .compression,
+            secondary: .savePreset,
+            presets: .compress,
+            progressTitleKey: "operation.compressing",
+            width: Dimensions.OperationSheet.width,
+            showsCapacityGauge: false,
+            showsPresetChooser: false,
+            probesEncryption: false,
+            reportsCapacity: false,
+            producedDirectoryHint: false,
+            showsPlanningBound: true,
+        ),
+        .unarchive: OperationForm(
+            source: .archive,
+            format: .detected(labelKey: "common.format"),
+            destination: Destination(
+                titleKey: "sheet.unarchiveTo",
+                base: nil,
+                stylesName: false,
+                fallbackKey: nil,
+                extensionPolicy: .asIs,
+            ),
+            options: .extraction,
+            secondary: .savePreset,
+            presets: .extract,
+            progressTitleKey: "operation.unarchiving",
+            width: Dimensions.OperationSheet.width,
+            showsCapacityGauge: true,
+            showsPresetChooser: true,
+            probesEncryption: true,
+            reportsCapacity: true,
+            producedDirectoryHint: true,
+            showsPlanningBound: false,
+        ),
+        .decompress: OperationForm(
+            source: .single(titleKey: "sheet.sourceFile", emptyKey: "sheet.sourceFile.empty"),
+            format: .detected(labelKey: "sheet.detectedCodec"),
+            destination: Destination(
+                titleKey: "sheet.destination",
+                base: .sourceStem,
+                stylesName: false,
+                fallbackKey: "operation.decompress.destinationPlaceholder",
+                extensionPolicy: .asIs,
+            ),
+            options: .decompression,
+            secondary: .absent,
+            presets: .absent,
+            progressTitleKey: "operation.decompressing",
+            width: Dimensions.OperationSheet.width,
+            showsCapacityGauge: false,
+            showsPresetChooser: false,
+            probesEncryption: false,
+            reportsCapacity: false,
+            producedDirectoryHint: true,
+            showsPlanningBound: false,
+        ),
+    ]
 }
 
 extension OperationKind {
     var form: OperationForm {
-        switch self {
-        case .archive:
-            OperationForm(
-                source: .multiple,
-                format: .picker(titleKey: "common.format"),
-                destinationTitleKey: "sheet.destination",
-                options: .compression,
-                naming: .archive,
-                presets: .archive,
-                progressTitleKey: "operation.archiving",
-                width: Dimensions.OperationSheet.archiveWidth,
-                showsCapacityGauge: false,
-                showsPresetChooser: false,
-                showsSavePreset: true,
-            )
-
-        case .compress:
-            OperationForm(
-                source: .single(titleKey: "sheet.sourceFile", emptyKey: "sheet.sourceFile.empty"),
-                format: .picker(titleKey: "sheet.codec"),
-                destinationTitleKey: "sheet.destination",
-                options: .compression,
-                naming: .compress,
-                presets: .compress,
-                progressTitleKey: "operation.compressing",
-                width: Dimensions.OperationSheet.width,
-                showsCapacityGauge: false,
-                showsPresetChooser: false,
-                showsSavePreset: true,
-            )
-
-        case .unarchive:
-            OperationForm(
-                source: .archive,
-                format: .detected(labelKey: "common.format"),
-                destinationTitleKey: "sheet.unarchiveTo",
-                options: .extraction,
-                naming: .directory,
-                presets: .extract,
-                progressTitleKey: "operation.unarchiving",
-                width: Dimensions.OperationSheet.width,
-                showsCapacityGauge: true,
-                showsPresetChooser: true,
-                showsSavePreset: true,
-            )
-
-        case .decompress:
-            OperationForm(
-                source: .single(titleKey: "sheet.sourceFile", emptyKey: "sheet.sourceFile.empty"),
-                format: .detected(labelKey: "sheet.detectedCodec"),
-                destinationTitleKey: "sheet.destination",
-                options: .decompression,
-                naming: .decompress,
-                presets: .absent,
-                progressTitleKey: "operation.decompressing",
-                width: Dimensions.OperationSheet.width,
-                showsCapacityGauge: false,
-                showsPresetChooser: false,
-                showsSavePreset: false,
-            )
+        guard let form = OperationForm.rows[self] else {
+            preconditionFailure("every operation kind states one form row")
         }
+
+        return form
     }
 }
 

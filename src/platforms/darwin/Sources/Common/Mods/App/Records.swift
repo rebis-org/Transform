@@ -144,3 +144,18 @@ public struct ModsRecordStore: Sendable {
         return decoder
     }()
 }
+
+@MemberwiseInit(access: "internal")
+struct ModsOrder {
+    private static let key = "dev.rebis.transform.mods.order"
+
+    private let defaults: UserDefaults
+
+    var ids: [String] {
+        defaults.stringArray(forKey: Self.key) ?? []
+    }
+
+    func save(_ ids: [String]) {
+        defaults.set(ids, forKey: Self.key)
+    }
+}

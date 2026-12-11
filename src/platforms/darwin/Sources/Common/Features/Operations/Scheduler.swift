@@ -51,7 +51,7 @@ package final class OperationSheetScheduler {
 
             if phase.isTerminal, model.state.terminalOutcome == .completed {
                 let produced = snapshot.destination ?? detail.map {
-                    let directoryHint: URL.DirectoryHint = slot.kind == .unarchive || slot.kind == .decompress
+                    let directoryHint: URL.DirectoryHint = slot.kind.form.producedDirectoryHint
                         ? .isDirectory
                         : .notDirectory
                     return URL(filePath: $0, directoryHint: directoryHint)

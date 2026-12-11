@@ -11,6 +11,7 @@ public struct SettingsState: Equatable, Sendable {
     public var exportError: String?
 
     public var highlightedSectionID: String?
+    public var highlightedRowID: String?
     public var highlightToken = 0
 
     public init() {}
@@ -31,18 +32,21 @@ public struct SettingsState: Equatable, Sendable {
         exportError = nil
     }
 
-    mutating func noteSectionHighlight(_ id: String?) {
-        guard let id else {
+    mutating func noteHighlight(sectionID: String?, rowID: String?) {
+        guard let sectionID else {
             highlightedSectionID = nil
+            highlightedRowID = nil
             return
         }
 
-        highlightedSectionID = id
+        highlightedSectionID = sectionID
+        highlightedRowID = rowID
         highlightToken += 1
     }
 
-    mutating func clearSectionHighlight() {
+    mutating func clearHighlight() {
         highlightedSectionID = nil
+        highlightedRowID = nil
     }
 }
 
@@ -122,12 +126,12 @@ public final class SettingsModel {
         state.setSearchQuery(query)
     }
 
-    public func noteSectionHighlight(_ id: String?) {
-        state.noteSectionHighlight(id)
+    public func noteHighlight(sectionID: String?, rowID: String?) {
+        state.noteHighlight(sectionID: sectionID, rowID: rowID)
     }
 
-    public func clearSectionHighlight() {
-        state.clearSectionHighlight()
+    public func clearHighlight() {
+        state.clearHighlight()
     }
 
     public func dismissExportError() {

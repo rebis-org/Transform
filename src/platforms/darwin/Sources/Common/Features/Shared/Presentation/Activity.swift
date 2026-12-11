@@ -37,7 +37,7 @@ import Substrate
 
                 endTask = OwnedTask.run {
                     do {
-                        try await Task.sleep(nanoseconds: 2_500_000_000)
+                        try await Task.sleep(for: .seconds(2.5))
                     } catch {
                         return
                     }

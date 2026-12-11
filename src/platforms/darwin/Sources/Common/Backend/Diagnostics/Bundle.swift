@@ -1,6 +1,7 @@
 public import Foundation
 import AppleArchive
 import Compression
+import Dx
 import Macros
 import Substrate
 import System
@@ -49,13 +50,11 @@ public enum DiagnosticBundle {
         )
         do {
             try await writeBundle(to: url, options: options)
-            let size = (try? FileManager.default.attributesOfItem(
-                atPath: url.fileSystemPath,
-            )[.size] as? Int64) ?? 0
+            let size = FileTree.byteCount(ofFile: url)
             Logs.emit(
                 "diagnostics.bundle.completed",
                 category: .diagnostics,
-                fields: ["bytes": .integer(size)],
+                fields: ["bytes": .integer(Int64(size))],
             )
         } catch {
             Logs.emit(
@@ -81,10 +80,7 @@ public enum DiagnosticBundle {
             throw DiagnosticBundleError.noDiagnosticContent
         }
 
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(),
-            withIntermediateDirectories: true,
-        )
+        try DiagnosticsContainer.ensure(url.deletingLastPathComponent())
 
         let stagedURL = Emission.stagingURL(near: url)
         do {
@@ -124,44 +120,35 @@ public enum DiagnosticBundle {
         )
 
         let temporaryDirectory = Temporary.directory()
-            .appending(path: "\(draftPrefix)\(UUID().uuidString)", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
+            .folder("\(draftPrefix)\(UUID().uuidString)")
+        try DiagnosticsContainer.ensure(temporaryDirectory)
 
         var includedReports = false
         let reports = ReportCatalog.all()
         if !reports.isEmpty {
-            let directory = temporaryDirectory.appending(path: "reports", directoryHint: .isDirectory)
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let directory = temporaryDirectory.folder("reports")
+            try DiagnosticsContainer.ensure(directory)
             for report in reports {
                 try FileManager.default.copyItem(
                     at: report.directory,
-                    to: directory.appending(path: report.id, directoryHint: .isDirectory),
+                    to: directory.folder(report.id),
                 )
             }
             includedReports = true
         }
 
         if includeLogs {
-            let logsURL = temporaryDirectory.appending(path: "logs.ndjson", directoryHint: .notDirectory)
+            let logsURL = temporaryDirectory.file("logs.ndjson")
             try await LogPersistence.export(to: logsURL)
 
-            let sessionURL = temporaryDirectory.appending(
-                path: "session.ndjson",
-                directoryHint: .notDirectory,
-            )
+            let sessionURL = temporaryDirectory.file("session.ndjson")
             try LogExport.exportSession(to: sessionURL)
         }
 
-        let metadataURL = temporaryDirectory.appending(
-            path: "metadata.json",
-            directoryHint: .notDirectory,
-        )
+        let metadataURL = temporaryDirectory.file("metadata.json")
         try DiagnosticBundleMetadata.current().write(to: metadataURL)
 
-        let statisticsURL = temporaryDirectory.appending(
-            path: "stats.json",
-            directoryHint: .notDirectory,
-        )
+        let statisticsURL = temporaryDirectory.file("stats.json")
         let statistics = try textEncoder.encode(Log.shared.statistics())
         try statistics.write(to: statisticsURL, options: .atomic)
 

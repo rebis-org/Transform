@@ -125,3 +125,56 @@ final class ModsServiceEngine: Sendable {
         try? inputPipe.fileHandleForWriting.close()
     }
 }
+
+final class ModsServiceLink: Sendable {
+    typealias Sink = @Sendable (ModsServiceEngine.Event) -> Bool
+
+    private let engine = ModsServiceEngine()
+    private let sink = Mutex<Sink?>(nil)
+
+    func attach(_ sink: @escaping Sink) {
+        self.sink.withLock { $0 = sink }
+    }
+
+    func detach() {
+        sink.withLock { $0 = nil }
+    }
+
+    func open(hostVersion: String) -> ModsServiceEngine.Admission {
+        let admission = engine.open(hostVersion: hostVersion) { [weak self] event in
+            self?.push(event)
+        }
+        guard case .refused = admission else { return admission }
+
+        detach()
+        return admission
+    }
+
+    func write(_ kind: ModsFrameKind, _ payload: [UInt8]) {
+        guard let refusal = engine.write(kind, payload) else { return }
+
+        push(.died(refusal))
+    }
+
+    func notify(_ reason: String) {
+        push(.died(reason))
+    }
+
+    func fail(_ reason: String) {
+        notify(reason)
+        end()
+    }
+
+    func end() {
+        engine.end()
+        detach()
+    }
+
+    private func push(_ event: ModsServiceEngine.Event) {
+        guard let send = sink.withLock({ $0 }) else { return }
+        guard send(event) else {
+            end()
+            return
+        }
+    }
+}

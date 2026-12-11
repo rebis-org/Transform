@@ -5,397 +5,517 @@ import Foundation
 import Macros
 import Shared
 
+@MemberwiseInit(access: "package")
 package struct EngineSettingsPane: View {
     let model: SettingsModel
     @Environment(\.hasPaidAccess)
     private var hasPaidAccess
     @Environment(\.onShowPaidPane)
     private var onShowPaidPane
-    @State private var resetGroup: EngineGroup?
-
-    package init(model: SettingsModel) {
-        self.model = model
-    }
 
     private var execution: StdKitExecutionPreferences.Projection {
         model.settings.execution
     }
 
-    private func binding<Value>(
-        _ keyPath: ReferenceWritableKeyPath<StdKitExecutionPreferences.Projection, Value>,
-    ) -> Binding<Value> {
-        Binding(
-            get: { execution[keyPath: keyPath] },
-            set: { execution[keyPath: keyPath] = $0 },
-        )
-    }
-
     package var body: some View {
         SettingsPaneView {
             Form {
-                detailedSections
+                ForEach(EngineCatalog.groups) { group in
+                    Section {
+                        group.content(model, hasPaidAccess)
+                    } header: {
+                        SettingsSectionHeader(
+                            group.section,
+                            showsRestore: hasPaidAccess,
+                            restore: restore(for: group),
+                        ) {
+                            if !hasPaidAccess {
+                                paidBadge(group)
+                            }
+                        }
+                    } footer: {
+                        let notes = group.footerNotes(execution)
+                        if !notes.isEmpty {
+                            VStack(alignment: .leading, spacing: Dimensions.Layout.base) {
+                                ForEach(notes, id: \.self) { note in
+                                    Text(verbatim: note)
+                                }
+                            }
+                        }
+                    }
+                }
             }
             .groupedForm()
             .accessibilityIdentifier("settings.engine.root")
-            .alert(
-                #localized("settings.restoreDefaults"),
-                isPresented: Binding(
-                    get: { resetGroup != nil },
-                    set: { if !$0 { resetGroup = nil } },
-                ),
-            ) {
-                Button(#localized("settings.restore"), role: .destructive) {
-                    if let resetGroup { restore(resetGroup) }
-                    resetGroup = nil
-                }
-                Button(#localized("common.cancel"), role: .cancel) { resetGroup = nil }
-            }
         }
     }
 
-    private var detailedSections: some View {
-        ForEach(EngineGroup.allCases, id: \.self) { group in
-            Section {
-                groupContent(group)
-            } header: {
-                SettingsSectionHeader(group.section) {
-                    headerAccessory(group)
-                }
-            } footer: {
-                groupFooter(group)
-            }
-        }
-    }
-
-    @ContentBuilder
-    private func headerAccessory(_ group: EngineGroup) -> some View {
-        if !hasPaidAccess {
-            paidBadge(group)
-        } else if !group.keyNames.isEmpty {
-            Button(#localized("settings.restoreDefaults")) { resetGroup = group }
-                .buttonStyle(.borderless)
-                .font(.caption)
-                .accessibilityIdentifier("settings.engine.\(group.rawValue).reset")
-        }
-    }
-
-    @ContentBuilder
-    private func groupFooter(_ group: EngineGroup) -> some View {
-        switch group {
-        case .scheduling:
-            if execution.parallelEntryReads {
-                VStack(alignment: .leading, spacing: Dimensions.Layout.base) {
-                    Text(#localized("settings.parallelEntryReads.footnote"))
-                    Text(#localized("settings.entryReadConcurrency.footnote"))
-                }
-            }
-
-        case .transport:
-            VStack(alignment: .leading, spacing: Dimensions.Layout.base) {
-                Text(#localized("settings.transport.footnote"))
-                Text(#localized("settings.deliveryMode.footnote"))
-            }
-
-        default:
-            EmptyView()
-        }
+    private func restore(for group: EngineGroup) -> SettingsRestore {
+        let keyNames = group.section.keyNames()
+        let domain = group.section.domain
+        let model = model
+        return SettingsRestore(
+            identifier: "settings.engine.\(group.name).reset",
+            isDisabled: keyNames.contains { domain.isForced($0) },
+        ) { group.restore(model) }
     }
 
     private func paidBadge(_ group: EngineGroup) -> some View {
         Button(#localized("settings.paid.badge")) { onShowPaidPane?() }
             .buttonStyle(.borderless)
             .accessibilityLabel(#localized("settings.paid.badge"))
-            .accessibilityIdentifier("settings.engine.\(group.rawValue).paid")
+            .accessibilityIdentifier("settings.engine.\(group.name).paid")
     }
+}
 
-    @ContentBuilder
-    private func groupContent(_ group: EngineGroup) -> some View {
-        switch group {
-        case .scheduling:
-            schedulingContent
+private struct EngineGroup: Identifiable, Sendable {
+    let name: String
+    let section: SettingsSection
+    let footerNotes: @MainActor @Sendable (StdKitExecutionPreferences.Projection) -> [String]
+    let content: @MainActor @Sendable (SettingsModel, Bool) -> AnyView
+    let restore: @MainActor @Sendable (SettingsModel) -> Void
 
-        case .memory:
-            memoryContent
-
-        case .transport:
-            transportContent
-
-        case .capabilities:
-            capabilitiesContent
-
-        case .progress:
-            progressContent
-
-        case .extensions:
-            extensionsContent
-        }
+    var id: String {
+        name
     }
+}
 
-    @ContentBuilder
-    private var schedulingContent: some View {
-        valueRow("settings.workers", quantity(execution.workerCount, "settings.unit.workers"), id: "scheduling.workers") {
-            StepperValueRow(#localized("settings.workers"), value: binding(\.workerCount), in: StdKitExecutionPreferences.workerCountRange, step: StepperStep.count(in: StdKitExecutionPreferences.workerCountRange)) {
-                Text(verbatim: quantity($0, "settings.unit.workers"))
-            }
-            .disabledIfForced(StdKitExecutionPreferences.Key.workerCountName)
-        }
-        valueRow(
-            "settings.parallelEntryReads",
-            #localized(execution.parallelEntryReads
-                ? "settings.boolean.enabled" : "settings.boolean.disabled"),
-            id: "scheduling.parallelReads",
-        ) {
-            Toggle(#localized("settings.parallelEntryReads"), isOn: binding(\.parallelEntryReads))
-                .disabledIfForced(StdKitExecutionPreferences.Key.parallelEntryReadsName)
-        }
-        if execution.parallelEntryReads {
-            valueRow(
-                "settings.entryReadConcurrency",
-                quantity(execution.entryReadConcurrency, "settings.unit.reads"), id: "scheduling.readConcurrency",
-            ) {
-                StepperValueRow(#localized("settings.entryReadConcurrency"), value: binding(\.entryReadConcurrency), in: StdKitExecutionPreferences.entryReadConcurrencyRange, step: StepperStep.count(in: StdKitExecutionPreferences.entryReadConcurrencyRange)) {
-                    Text(verbatim: quantity($0, "settings.unit.reads"))
+private enum EngineCatalog {
+    static let groups: [EngineGroup] = [
+        scheduling,
+        memory,
+        transport,
+        capabilities,
+        progress,
+        extensions,
+    ]
+
+    private static let scheduling = group(
+        name: "scheduling",
+        titleKey: "settings.engine.scheduling",
+        keywords: ["workers", "stack", "parallel", "concurrency"],
+        rows: [
+            (StdKitExecutionPreferences.Key.workerCountName, EngineSections.workers),
+            (StdKitExecutionPreferences.Key.parallelEntryReadsName, EngineSections.parallelEntryReads),
+            (StdKitExecutionPreferences.Key.entryReadConcurrencyName, EngineSections.entryReadConcurrency),
+        ],
+        footerNotes: { execution in
+            execution.parallelEntryReads
+                ? [
+                    #localized("settings.parallelEntryReads.footnote"),
+                    #localized("settings.entryReadConcurrency.footnote"),
+                ]
+                : []
+        },
+        content: { model, isPaid in
+            let execution = model.settings.execution
+            return AnyView(Group {
+                valueRow(model, isPaid: isPaid, EngineSections.workers, quantity(execution.workerCount, "settings.unit.workers")) {
+                    StepperValueRow(#localized(EngineSections.workers.key), value: model.executionBinding(\.workerCount), in: StdKitExecutionPreferences.workerCountRange, step: StepperStep.count(in: StdKitExecutionPreferences.workerCountRange)) {
+                        Text(verbatim: quantity($0, "settings.unit.workers"))
+                    }
+                    .disabledIfForced(StdKitExecutionPreferences.Key.workerCountName)
                 }
-                .disabledIfForced(StdKitExecutionPreferences.Key.entryReadConcurrencyName)
-            }
-        }
-    }
+                valueRow(
+                    model,
+                    isPaid: isPaid,
+                    EngineSections.parallelEntryReads,
+                    #localized(execution.parallelEntryReads
+                        ? "settings.boolean.enabled" : "settings.boolean.disabled"),
+                ) {
+                    Toggle(#localized(EngineSections.parallelEntryReads.key), isOn: model.executionBinding(\.parallelEntryReads))
+                        .disabledIfForced(StdKitExecutionPreferences.Key.parallelEntryReadsName)
+                }
+                if EngineSections.entryReadConcurrency.isAvailable(in: model.settings) {
+                    valueRow(
+                        model,
+                        isPaid: isPaid,
+                        EngineSections.entryReadConcurrency,
+                        quantity(execution.entryReadConcurrency, "settings.unit.reads"),
+                    ) {
+                        StepperValueRow(#localized(EngineSections.entryReadConcurrency.key), value: model.executionBinding(\.entryReadConcurrency), in: StdKitExecutionPreferences.entryReadConcurrencyRange, step: StepperStep.count(in: StdKitExecutionPreferences.entryReadConcurrencyRange)) {
+                            Text(verbatim: quantity($0, "settings.unit.reads"))
+                        }
+                        .disabledIfForced(StdKitExecutionPreferences.Key.entryReadConcurrencyName)
+                    }
+                }
+            })
+        },
+        restore: { model in
+            let defaults = StdKitExecutionPreferences()
+            let execution = model.settings.execution
+            execution.workerCount = defaults.workerCount
+            execution.parallelEntryReads = defaults.parallelEntryReads
+            execution.entryReadConcurrency = defaults.entryReadConcurrency
+        },
+    )
 
-    @ContentBuilder
-    private var memoryContent: some View {
-        byteRow(
-            "settings.workerStackSize", \.workerStackBytes,
-            StdKitExecutionPreferences.Key.workerStackBytesName,
-        )
-        byteRow(
-            "settings.workspaceInitialSize", \.workspaceInitialBytes,
-            StdKitExecutionPreferences.Key.workspaceInitialBytesName,
-        )
-        valueRow(
-            "settings.workspaceGrowthRounds", quantity(execution.workspaceMaxGrowthRounds, "settings.unit.rounds"),
-            id: "memory.workspaceGrowthRounds",
-        ) {
-            StepperValueRow(#localized("settings.workspaceGrowthRounds"), value: binding(\.workspaceMaxGrowthRounds), in: 0 ... 64, step: StepperStep.count(in: 0 ... 64)) {
-                Text(verbatim: quantity($0, "settings.unit.rounds"))
-            }
-            .disabledIfForced(StdKitExecutionPreferences.Key.workspaceMaxGrowthRoundsName)
-        }
-        unlimitedByteRow(
-            "settings.maximumOutputAllocation", \.maxOutputAllocation,
-            StdKitExecutionPreferences.Key.maxOutputAllocationName,
-        )
-        unlimitedByteRow(
-            "settings.maximumArchiveInputSize", \.maxArchiveInputBytes,
-            StdKitExecutionPreferences.Key.maxArchiveInputBytesName,
-        )
-    }
+    private static let memory = group(
+        name: "memory",
+        titleKey: "settings.engine.memory",
+        keywords: ["workspace", "output", "allocation", "input"],
+        rows: [
+            (StdKitExecutionPreferences.Key.workerStackBytesName, EngineSections.workerStackSize),
+            (StdKitExecutionPreferences.Key.workspaceInitialBytesName, EngineSections.workspaceInitialSize),
+            (StdKitExecutionPreferences.Key.workspaceMaxGrowthRoundsName, EngineSections.workspaceGrowthRounds),
+            (StdKitExecutionPreferences.Key.maxOutputAllocationName, EngineSections.maxOutputAllocation),
+            (StdKitExecutionPreferences.Key.maxArchiveInputBytesName, EngineSections.maxArchiveInputSize),
+        ],
+        content: { model, isPaid in
+            let execution = model.settings.execution
+            return AnyView(Group {
+                byteRow(model, isPaid: isPaid, EngineSections.workerStackSize, \.workerStackBytes, StdKitExecutionPreferences.Key.workerStackBytesName)
+                byteRow(model, isPaid: isPaid, EngineSections.workspaceInitialSize, \.workspaceInitialBytes, StdKitExecutionPreferences.Key.workspaceInitialBytesName)
+                valueRow(
+                    model,
+                    isPaid: isPaid,
+                    EngineSections.workspaceGrowthRounds,
+                    quantity(execution.workspaceMaxGrowthRounds, "settings.unit.rounds"),
+                ) {
+                    StepperValueRow(#localized(EngineSections.workspaceGrowthRounds.key), value: model.executionBinding(\.workspaceMaxGrowthRounds), in: 0 ... 64, step: StepperStep.count(in: 0 ... 64)) {
+                        Text(verbatim: quantity($0, "settings.unit.rounds"))
+                    }
+                    .disabledIfForced(StdKitExecutionPreferences.Key.workspaceMaxGrowthRoundsName)
+                }
+                unlimitedByteRow(model, isPaid: isPaid, EngineSections.maxOutputAllocation, \.maxOutputAllocation, StdKitExecutionPreferences.Key.maxOutputAllocationName)
+                unlimitedByteRow(model, isPaid: isPaid, EngineSections.maxArchiveInputSize, \.maxArchiveInputBytes, StdKitExecutionPreferences.Key.maxArchiveInputBytesName)
+            })
+        },
+        restore: { model in
+            let defaults = StdKitExecutionPreferences()
+            let execution = model.settings.execution
+            execution.workerStackBytes = defaults.workerStackBytes
+            execution.workspaceInitialBytes = defaults.workspaceInitialBytes
+            execution.workspaceMaxGrowthRounds = defaults.workspaceMaxGrowthRounds
+            execution.maxOutputAllocation = defaults.maxOutputAllocation
+            execution.maxArchiveInputBytes = defaults.maxArchiveInputBytes
+        },
+    )
 
-    @ContentBuilder
-    private var transportContent: some View {
-        let transportLabel =
-            switch execution.transport {
-            case .envelope:
-                "settings.transport.envelope"
+    private static let transport = group(
+        name: "transport",
+        titleKey: "settings.transport",
+        keywords: ["transport", "session", "streaming", "stream", "envelope", "delivery"],
+        rows: [
+            (StdKitExecutionPreferences.Key.transportName, EngineSections.transport),
+            (StdKitExecutionPreferences.Key.deliveryModeName, EngineSections.deliveryMode),
+        ],
+        footerNotes: { _ in
+            [
+                #localized("settings.transport.footnote"),
+                #localized("settings.deliveryMode.footnote"),
+            ]
+        },
+        content: { model, isPaid in
+            let execution = model.settings.execution
+            let transportLabel =
+                switch execution.transport {
+                case .envelope:
+                    "settings.transport.envelope"
 
-            case .session:
-                "settings.transport.session"
+                case .session:
+                    "settings.transport.session"
 
-            case .stream:
-                "settings.transport.stream"
-            }
-        valueRow(
-            "settings.transport",
-            #localized(transportLabel),
-            id: "transport.transport",
-        ) {
-            Picker(#localized("settings.transport"), selection: binding(\.transport)) {
-                Text(#localized("settings.transport.envelope")).tag(StdKitTransport.envelope)
-                Text(#localized("settings.transport.session")).tag(StdKitTransport.session)
-                Text(#localized("settings.transport.stream")).tag(StdKitTransport.stream)
-            }
-            .disabledIfForced(StdKitExecutionPreferences.Key.transportName)
-        }
-        valueRow(
-            "settings.deliveryMode",
-            #localized(execution.deliveryMode == 0
-                ? "settings.deliveryMode.auto" : "settings.deliveryMode.verified"),
-            id: "transport.delivery",
-        ) {
-            Picker(#localized("settings.deliveryMode"), selection: binding(\.deliveryMode)) {
-                Text(#localized("settings.deliveryMode.auto")).tag(UInt64(0))
-                Text(#localized("settings.deliveryMode.verified")).tag(UInt64(1))
-            }
-            .disabledIfForced(StdKitExecutionPreferences.Key.deliveryModeName)
-        }
-    }
+                case .stream:
+                    "settings.transport.stream"
+                }
+            return AnyView(Group {
+                valueRow(model, isPaid: isPaid, EngineSections.transport, #localized(transportLabel)) {
+                    Picker(#localized(EngineSections.transport.key), selection: model.executionBinding(\.transport)) {
+                        Text(#localized("settings.transport.envelope")).tag(StdKitTransport.envelope)
+                        Text(#localized("settings.transport.session")).tag(StdKitTransport.session)
+                        Text(#localized("settings.transport.stream")).tag(StdKitTransport.stream)
+                    }
+                    .disabledIfForced(StdKitExecutionPreferences.Key.transportName)
+                }
+                valueRow(
+                    model,
+                    isPaid: isPaid,
+                    EngineSections.deliveryMode,
+                    #localized(execution.deliveryMode == 0
+                        ? "settings.deliveryMode.auto" : "settings.deliveryMode.verified"),
+                ) {
+                    Picker(#localized(EngineSections.deliveryMode.key), selection: model.executionBinding(\.deliveryMode)) {
+                        Text(#localized("settings.deliveryMode.auto")).tag(UInt64(0))
+                        Text(#localized("settings.deliveryMode.verified")).tag(UInt64(1))
+                    }
+                    .disabledIfForced(StdKitExecutionPreferences.Key.deliveryModeName)
+                }
+            })
+        },
+        restore: { model in
+            let defaults = StdKitExecutionPreferences()
+            let execution = model.settings.execution
+            execution.transport = defaults.transport
+            execution.deliveryMode = defaults.deliveryMode
+        },
+    )
 
-    @ContentBuilder
-    private var capabilitiesContent: some View {
-        valueRow(
-            "settings.resourceCapabilities",
-            execution.resourceCapabilities == 0
-                ? #localized("settings.buildCapabilities")
-                : execution.resourceCapabilities.formatted(
-                    .number.locale(Formatting.presentationLocale),
-                ), id: "capabilities.value",
-        ) {
-            SettingsNumberRow(#localized("settings.resourceCapabilities"), value: binding(\.resourceCapabilities), format: .number)
-                .disabledIfForced(StdKitExecutionPreferences.Key.resourceCapabilitiesName)
-        }
-        valueRow("settings.provider", providerName(execution.provider), id: "capabilities.provider") {
-            Picker(#localized("settings.provider"), selection: Binding(
-                get: { execution.provider == 2 ? UInt64(2) : UInt64(0) },
-                set: { binding(\.provider).wrappedValue = $0 },
-            )) {
-                Text(#localized("settings.provider.onprem")).tag(UInt64(0))
-                Text(#localized("settings.provider.offprem")).tag(UInt64(2))
-            }
-            .disabledIfForced(StdKitExecutionPreferences.Key.providerName)
-        }
-    }
+    private static let capabilities = group(
+        name: "capabilities",
+        titleKey: "settings.resourceCapabilities",
+        keywords: ["capabilities", "provider", "onprem", "offprem"],
+        rows: [
+            (StdKitExecutionPreferences.Key.resourceCapabilitiesName, EngineSections.resourceCapabilities),
+            (StdKitExecutionPreferences.Key.providerName, EngineSections.provider),
+        ],
+        content: { model, isPaid in
+            let execution = model.settings.execution
+            return AnyView(Group {
+                valueRow(
+                    model,
+                    isPaid: isPaid,
+                    EngineSections.resourceCapabilities,
+                    execution.resourceCapabilities == 0
+                        ? #localized("settings.buildCapabilities")
+                        : execution.resourceCapabilities.formatted(
+                            .number.locale(Formatting.presentationLocale),
+                        ),
+                ) {
+                    SettingsNumberRow(#localized(EngineSections.resourceCapabilities.key), value: model.executionBinding(\.resourceCapabilities), format: .number)
+                        .disabledIfForced(StdKitExecutionPreferences.Key.resourceCapabilitiesName)
+                }
+                valueRow(model, isPaid: isPaid, EngineSections.provider, providerName(execution.provider)) {
+                    Picker(#localized(EngineSections.provider.key), selection: Binding(
+                        get: { execution.provider == 2 ? UInt64(2) : UInt64(0) },
+                        set: { model.executionBinding(\.provider).wrappedValue = $0 },
+                    )) {
+                        Text(#localized("settings.provider.onprem")).tag(UInt64(0))
+                        Text(#localized("settings.provider.offprem")).tag(UInt64(2))
+                    }
+                    .disabledIfForced(StdKitExecutionPreferences.Key.providerName)
+                }
+            })
+        },
+        restore: { model in
+            let defaults = StdKitExecutionPreferences()
+            let execution = model.settings.execution
+            execution.resourceCapabilities = defaults.resourceCapabilities
+            execution.provider = defaults.provider
+        },
+    )
 
-    @ContentBuilder
-    private var progressContent: some View {
-        valueRow(
-            "settings.minimumProgressInterval",
-            Formatting.duration(
-                .milliseconds(Int64(execution.progressMinIntervalMilliseconds)),
-                allowedUnits: [.milliseconds], width: .abbreviated,
-            ), id: "progress.interval",
-        ) {
-            StepperValueRow(#localized("settings.minimumProgressInterval"), value: binding(\.progressMinIntervalMilliseconds), in: 0 ... 60_000, step: StepperStep.duration(in: 0 ... 60_000)) { value in
-                Text(Formatting.duration(
-                    .milliseconds(Int64(value)),
-                    allowedUnits: [.milliseconds], width: .abbreviated,
-                ))
-            }
-            .disabledIfForced(StdKitExecutionPreferences.Key.progressMinIntervalMillisecondsName)
-        }
-        valueRow(
-            "settings.minimumProgressByteDelta",
-            Formatting.byteCount(UInt64(max(0, execution.progressMinBytesDelta))),
-            id: "progress.byteDelta",
-        ) {
-            SettingsByteCountRow(#localized("settings.minimumProgressByteDelta"), bytes: progressMinBytesDelta, isForced: isForced(StdKitExecutionPreferences.Key.progressMinBytesDeltaName))
-        }
-        valueRow(
-            "settings.throughputSampleWindow", quantity(execution.throughputSampleWindow, "settings.unit.samples"),
-            id: "progress.sampleWindow",
-        ) {
-            StepperValueRow(#localized("settings.throughputSampleWindow"), value: binding(\.throughputSampleWindow), in: 2 ... 1_000, step: StepperStep.count(in: 2 ... 1_000)) {
-                Text(verbatim: quantity($0, "settings.unit.samples"))
-            }
-            .disabledIfForced(StdKitExecutionPreferences.Key.throughputSampleWindowName)
-        }
-        valueRow(
-            "settings.maximumThroughputSamples", quantity(execution.throughputMaxSamples, "settings.unit.samples"),
-            id: "progress.maxSamples",
-        ) {
-            StepperValueRow(#localized("settings.maximumThroughputSamples"), value: binding(\.throughputMaxSamples), in: 10 ... 10_000, step: StepperStep.count(in: 10 ... 10_000)) {
-                Text(verbatim: quantity($0, "settings.unit.samples"))
-            }
-            .disabledIfForced(StdKitExecutionPreferences.Key.throughputMaxSamplesName)
-        }
-    }
+    private static let progress = group(
+        name: "progress",
+        titleKey: "settings.progress",
+        keywords: ["interval", "delta", "throughput", "window", "samples"],
+        rows: [
+            (StdKitExecutionPreferences.Key.progressMinIntervalMillisecondsName, EngineSections.progressInterval),
+            (StdKitExecutionPreferences.Key.progressMinBytesDeltaName, EngineSections.progressByteDelta),
+            (StdKitExecutionPreferences.Key.throughputSampleWindowName, EngineSections.throughputSampleWindow),
+            (StdKitExecutionPreferences.Key.throughputMaxSamplesName, EngineSections.throughputMaxSamples),
+        ],
+        content: { model, isPaid in
+            let execution = model.settings.execution
+            let bytes = model.executionBinding(\.progressMinBytesDelta)
+            let clampedBytes = Binding(
+                get: { UInt64(max(0, bytes.wrappedValue)) },
+                set: { bytes.wrappedValue = Int(clamping: $0) },
+            )
+            return AnyView(Group {
+                valueRow(
+                    model,
+                    isPaid: isPaid,
+                    EngineSections.progressInterval,
+                    Formatting.duration(
+                        .milliseconds(Int64(execution.progressMinIntervalMilliseconds)),
+                        allowedUnits: [.milliseconds], width: .abbreviated,
+                    ),
+                ) {
+                    StepperValueRow(#localized(EngineSections.progressInterval.key), value: model.executionBinding(\.progressMinIntervalMilliseconds), in: 0 ... 60_000, step: StepperStep.duration(in: 0 ... 60_000)) { value in
+                        Text(Formatting.duration(
+                            .milliseconds(Int64(value)),
+                            allowedUnits: [.milliseconds], width: .abbreviated,
+                        ))
+                    }
+                    .disabledIfForced(StdKitExecutionPreferences.Key.progressMinIntervalMillisecondsName)
+                }
+                valueRow(
+                    model,
+                    isPaid: isPaid,
+                    EngineSections.progressByteDelta,
+                    Formatting.byteCount(UInt64(max(0, execution.progressMinBytesDelta))),
+                ) {
+                    SettingsByteCountRow(#localized(EngineSections.progressByteDelta.key), bytes: clampedBytes, isForced: isForced(model, StdKitExecutionPreferences.Key.progressMinBytesDeltaName))
+                }
+                valueRow(
+                    model,
+                    isPaid: isPaid,
+                    EngineSections.throughputSampleWindow,
+                    quantity(execution.throughputSampleWindow, "settings.unit.samples"),
+                ) {
+                    StepperValueRow(#localized(EngineSections.throughputSampleWindow.key), value: model.executionBinding(\.throughputSampleWindow), in: 2 ... 1_000, step: StepperStep.count(in: 2 ... 1_000)) {
+                        Text(verbatim: quantity($0, "settings.unit.samples"))
+                    }
+                    .disabledIfForced(StdKitExecutionPreferences.Key.throughputSampleWindowName)
+                }
+                valueRow(
+                    model,
+                    isPaid: isPaid,
+                    EngineSections.throughputMaxSamples,
+                    quantity(execution.throughputMaxSamples, "settings.unit.samples"),
+                ) {
+                    StepperValueRow(#localized(EngineSections.throughputMaxSamples.key), value: model.executionBinding(\.throughputMaxSamples), in: 10 ... 10_000, step: StepperStep.count(in: 10 ... 10_000)) {
+                        Text(verbatim: quantity($0, "settings.unit.samples"))
+                    }
+                    .disabledIfForced(StdKitExecutionPreferences.Key.throughputMaxSamplesName)
+                }
+            })
+        },
+        restore: { model in
+            let defaults = StdKitExecutionPreferences()
+            let execution = model.settings.execution
+            execution.progressMinIntervalMilliseconds = defaults.progressMinIntervalMilliseconds
+            execution.progressMinBytesDelta = defaults.progressMinBytesDelta
+            execution.throughputSampleWindow = defaults.throughputSampleWindow
+            execution.throughputMaxSamples = defaults.throughputMaxSamples
+        },
+    )
 
-    @ContentBuilder
-    private var extensionsContent: some View {
-        valueRow(
-            "settings.maximumConcurrentProviderLoads",
-            quantity(execution.maxConcurrentProviderLoads, "settings.unit.loads"),
-            id: "extensions.providerLoads",
-        ) {
-            StepperValueRow(#localized("settings.maximumConcurrentProviderLoads"), value: binding(\.maxConcurrentProviderLoads), in: 1 ... 256, step: StepperStep.count(in: 1 ... 256)) {
-                Text(verbatim: quantity($0, "settings.unit.loads"))
-            }
-            .disabledIfForced(StdKitExecutionPreferences.Key.maxConcurrentProviderLoadsName)
-        }
-        valueRow(
-            "settings.requestValidity",
-            Formatting.durationMinutes(
-                Int((execution.providerRequestMaxAge / 60).rounded()),
+    private static let extensions = group(
+        name: "extensions",
+        titleKey: "settings.extensionRuntime",
+        keywords: ["extension", "runtime", "provider", "cache"],
+        rows: [
+            (StdKitExecutionPreferences.Key.maxConcurrentProviderLoadsName, EngineSections.maximumConcurrentProviderLoads),
+            (StdKitExecutionPreferences.Key.providerRequestMaxAgeName, EngineSections.requestValidity),
+            (StdKitExecutionPreferences.Key.providerMaxCachedArchiveSizeName, EngineSections.maximumCachedArchiveSize),
+        ],
+        content: { model, isPaid in
+            let execution = model.settings.execution
+            return AnyView(Group {
+                valueRow(
+                    model,
+                    isPaid: isPaid,
+                    EngineSections.maximumConcurrentProviderLoads,
+                    quantity(execution.maxConcurrentProviderLoads, "settings.unit.loads"),
+                ) {
+                    StepperValueRow(#localized(EngineSections.maximumConcurrentProviderLoads.key), value: model.executionBinding(\.maxConcurrentProviderLoads), in: 1 ... 256, step: StepperStep.count(in: 1 ... 256)) {
+                        Text(verbatim: quantity($0, "settings.unit.loads"))
+                    }
+                    .disabledIfForced(StdKitExecutionPreferences.Key.maxConcurrentProviderLoadsName)
+                }
+                valueRow(
+                    model,
+                    isPaid: isPaid,
+                    EngineSections.requestValidity,
+                    Formatting.durationMinutes(
+                        Int((execution.providerRequestMaxAge / 60).rounded()),
+                    ),
+                ) {
+                    StepperValueRow(
+                        #localized(EngineSections.requestValidity.key),
+                        value: Binding(
+                            get: { Int((execution.providerRequestMaxAge / 60).rounded()) },
+                            set: { execution.providerRequestMaxAge = Double($0 * 60) },
+                        ), in: 1 ... 1_440, step: StepperStep.duration(in: 1 ... 1_440),
+                    ) { minutes in
+                        Text(Formatting.durationMinutes(minutes))
+                    }
+                    .disabledIfForced(StdKitExecutionPreferences.Key.providerRequestMaxAgeName)
+                }
+                valueRow(
+                    model,
+                    isPaid: isPaid,
+                    EngineSections.maximumCachedArchiveSize,
+                    Formatting.byteCount(execution.providerMaxCachedArchiveSize),
+                ) {
+                    SettingsByteCountRow(#localized(EngineSections.maximumCachedArchiveSize.key), bytes: model.executionBinding(\.providerMaxCachedArchiveSize))
+                        .disabledIfForced(StdKitExecutionPreferences.Key.providerMaxCachedArchiveSizeName)
+                }
+            })
+        },
+        restore: { _ in
+            StdKitExecutionPreferences.restoreProviderRuntimeDefaults()
+        },
+    )
+
+    private static func group(
+        name: String,
+        titleKey: String,
+        keywords: [String],
+        rows: [(key: String, row: SettingsRow)],
+        footerNotes: @escaping @MainActor @Sendable (StdKitExecutionPreferences.Projection) -> [String] = { _ in [] },
+        content: @escaping @MainActor @Sendable (SettingsModel, Bool) -> AnyView,
+        restore: @escaping @MainActor @Sendable (SettingsModel) -> Void,
+    ) -> EngineGroup {
+        EngineGroup(
+            name: name,
+            section: SettingsSection(
+                pane: .engine,
+                key: titleKey,
+                rows: rows.map(\.row),
+                keywords: keywords,
+                keyNames: rows.map(\.key),
+                domain: .shared,
             ),
-            id: "extensions.requestValidity",
-        ) {
-            StepperValueRow(
-                #localized("settings.requestValidity"),
-                value: Binding(
-                    get: { Int((execution.providerRequestMaxAge / 60).rounded()) },
-                    set: { execution.providerRequestMaxAge = Double($0 * 60) },
-                ), in: 1 ... 1_440, step: StepperStep.duration(in: 1 ... 1_440),
-            ) { minutes in
-                Text(Formatting.durationMinutes(minutes))
-            }
-            .disabledIfForced(StdKitExecutionPreferences.Key.providerRequestMaxAgeName)
-        }
-        valueRow(
-            "settings.maximumCachedArchiveSize",
-            Formatting.byteCount(execution.providerMaxCachedArchiveSize),
-            id: "extensions.cachedArchiveSize",
-        ) {
-            SettingsByteCountRow(#localized("settings.maximumCachedArchiveSize"), bytes: binding(\.providerMaxCachedArchiveSize))
-                .disabledIfForced(StdKitExecutionPreferences.Key.providerMaxCachedArchiveSizeName)
-        }
+            footerNotes: footerNotes,
+            content: content,
+            restore: restore,
+        )
     }
 
-    private func valueRow(
-        _ key: String, _ value: String, id: String, @ContentBuilder control: () -> some View,
+    @MainActor
+    private static func valueRow(
+        _: SettingsModel,
+        isPaid: Bool,
+        _ row: SettingsRow,
+        _ value: String,
+        @ContentBuilder control: () -> some View,
     ) -> some View {
         SettingsPaidControl(
-            isPaid: hasPaidAccess,
-            label: plainValueLabel(#localized(key)),
+            isPaid: isPaid,
+            label: plainValueLabel(#localized(row.key)),
             value: value,
-            identifier: "settings.engine.\(id)",
+            row: row,
         ) {
             control()
         }
     }
 
-    private func byteRow(
-        _ key: String, _ path: ReferenceWritableKeyPath<StdKitExecutionPreferences.Projection, UInt64>,
+    @MainActor
+    private static func byteRow(
+        _ model: SettingsModel,
+        isPaid: Bool,
+        _ row: SettingsRow,
+        _ path: ReferenceWritableKeyPath<StdKitExecutionPreferences.Projection, UInt64>,
         _ preferenceKey: String,
     ) -> some View {
-        let identifier = switch preferenceKey {
-        case StdKitExecutionPreferences.Key.workerStackBytesName:
-            "memory.stackSize"
-
-        case StdKitExecutionPreferences.Key.workspaceInitialBytesName:
-            "memory.workspaceInitialSize"
-
-        default:
-            "memory.bytes"
-        }
-        return valueRow(key, Formatting.byteCount(execution[keyPath: path]), id: identifier) {
+        valueRow(model, isPaid: isPaid, row, Formatting.byteCount(model.settings.execution[keyPath: path])) {
             SettingsByteCountRow(
-                #localized(key),
-                bytes: binding(path),
-                isForced: isForced(preferenceKey),
+                #localized(row.key),
+                bytes: model.executionBinding(path),
+                isForced: isForced(model, preferenceKey),
             )
         }
     }
 
-    private func unlimitedByteRow(
-        _ key: String, _ path: ReferenceWritableKeyPath<StdKitExecutionPreferences.Projection, UInt64>,
+    @MainActor
+    private static func unlimitedByteRow(
+        _ model: SettingsModel,
+        isPaid: Bool,
+        _ row: SettingsRow,
+        _ path: ReferenceWritableKeyPath<StdKitExecutionPreferences.Projection, UInt64>,
         _ preferenceKey: String,
     ) -> some View {
         valueRow(
-            key,
-            execution[keyPath: path] == 0
+            model,
+            isPaid: isPaid,
+            row,
+            model.settings.execution[keyPath: path] == 0
                 ? #localized("settings.unlimited")
-                : Formatting.byteCount(execution[keyPath: path]),
-            id: key == "settings.maximumOutputAllocation"
-                ? "memory.maxOutputAllocation" : "memory.maxArchiveInput",
+                : Formatting.byteCount(model.settings.execution[keyPath: path]),
         ) {
             SettingsByteCountRow(
-                #localized(key),
-                bytes: binding(path),
-                isForced: isForced(preferenceKey),
+                #localized(row.key),
+                bytes: model.executionBinding(path),
+                isForced: isForced(model, preferenceKey),
                 zeroMeaning: Text(#localized("settings.unlimited")),
             )
         }
     }
 
-    private func plainValueLabel(_ template: String) -> String {
+    private static func plainValueLabel(_ template: String) -> String {
         guard let specifier = template.firstIndex(of: "%") else { return template }
 
         var label = template[..<specifier]
@@ -405,13 +525,16 @@ package struct EngineSettingsPane: View {
         return String(label)
     }
 
-    private func quantity(_ value: Int, _ unitKey: String) -> String {
+    private static func quantity(_ value: Int, _ unitKey: String) -> String {
         Formatting.quantity(value, #localized(unitKey))
     }
 
-    private func isForced(_ key: String) -> Bool { model.settings.isForced(key, in: .shared) }
+    @MainActor
+    private static func isForced(_ model: SettingsModel, _ key: String) -> Bool {
+        model.settings.isForced(key, in: .shared)
+    }
 
-    private func providerName(_ value: UInt64) -> String {
+    private static func providerName(_ value: UInt64) -> String {
         let key =
             switch value {
             case 2:
@@ -422,164 +545,83 @@ package struct EngineSettingsPane: View {
             }
         return #localized(key)
     }
-
-    private func restore(_ group: EngineGroup) {
-        let defaults = StdKitExecutionPreferences()
-        switch group {
-        case .scheduling:
-            execution.workerCount = defaults.workerCount
-            execution.parallelEntryReads = defaults.parallelEntryReads
-            execution.entryReadConcurrency = defaults.entryReadConcurrency
-
-        case .memory:
-            execution.workerStackBytes = defaults.workerStackBytes
-            execution.workspaceInitialBytes = defaults.workspaceInitialBytes
-            execution.workspaceMaxGrowthRounds = defaults.workspaceMaxGrowthRounds
-            execution.maxOutputAllocation = defaults.maxOutputAllocation
-            execution.maxArchiveInputBytes = defaults.maxArchiveInputBytes
-
-        case .transport:
-            execution.transport = defaults.transport
-            execution.deliveryMode = defaults.deliveryMode
-
-        case .capabilities:
-            execution.resourceCapabilities = defaults.resourceCapabilities
-            execution.provider = defaults.provider
-
-        case .progress:
-            execution.progressMinIntervalMilliseconds = defaults.progressMinIntervalMilliseconds
-            execution.progressMinBytesDelta = defaults.progressMinBytesDelta
-            execution.throughputSampleWindow = defaults.throughputSampleWindow
-            execution.throughputMaxSamples = defaults.throughputMaxSamples
-
-        case .extensions:
-            StdKitExecutionPreferences.restoreProviderRuntimeDefaults()
-        }
-    }
-
-    private var progressMinBytesDelta: Binding<UInt64> {
-        let bytes = binding(\.progressMinBytesDelta)
-        return Binding(
-            get: { UInt64(max(0, bytes.wrappedValue)) },
-            set: { bytes.wrappedValue = Int(clamping: $0) },
-        )
-    }
-}
-
-private enum EngineGroup: String, CaseIterable, Hashable {
-    case scheduling = "scheduling", memory = "memory", transport = "transport", capabilities = "capabilities", progress = "progress", extensions = "extensions"
-
-    var titleKey: String {
-        switch self {
-        case .scheduling:
-            "settings.engine.scheduling"
-
-        case .memory:
-            "settings.engine.memory"
-
-        case .transport:
-            "settings.transport"
-
-        case .capabilities:
-            "settings.resourceCapabilities"
-
-        case .progress:
-            "settings.progress"
-
-        case .extensions:
-            "settings.extensionRuntime"
-        }
-    }
-
-    var keys: [(name: String, optionKey: String)] {
-        switch self {
-        case .scheduling:
-            [
-                (StdKitExecutionPreferences.Key.workerCountName, "settings.workers"),
-                (StdKitExecutionPreferences.Key.parallelEntryReadsName, "settings.parallelEntryReads"),
-                (StdKitExecutionPreferences.Key.entryReadConcurrencyName, "settings.entryReadConcurrency"),
-            ]
-
-        case .memory:
-            [
-                (StdKitExecutionPreferences.Key.workerStackBytesName, "settings.workerStackSize"),
-                (StdKitExecutionPreferences.Key.workspaceInitialBytesName, "settings.workspaceInitialSize"),
-                (StdKitExecutionPreferences.Key.workspaceMaxGrowthRoundsName, "settings.workspaceGrowthRounds"),
-                (StdKitExecutionPreferences.Key.maxOutputAllocationName, "settings.maximumOutputAllocation"),
-                (StdKitExecutionPreferences.Key.maxArchiveInputBytesName, "settings.maximumArchiveInputSize"),
-            ]
-
-        case .transport:
-            [
-                (StdKitExecutionPreferences.Key.transportName, "settings.transport"),
-                (StdKitExecutionPreferences.Key.deliveryModeName, "settings.deliveryMode"),
-            ]
-
-        case .capabilities:
-            [
-                (StdKitExecutionPreferences.Key.resourceCapabilitiesName, "settings.resourceCapabilities"),
-                (StdKitExecutionPreferences.Key.providerName, "settings.provider"),
-            ]
-
-        case .progress:
-            [
-                (StdKitExecutionPreferences.Key.progressMinIntervalMillisecondsName, "settings.minimumProgressInterval"),
-                (StdKitExecutionPreferences.Key.progressMinBytesDeltaName, "settings.minimumProgressByteDelta"),
-                (StdKitExecutionPreferences.Key.throughputSampleWindowName, "settings.throughputSampleWindow"),
-                (StdKitExecutionPreferences.Key.throughputMaxSamplesName, "settings.maximumThroughputSamples"),
-            ]
-
-        case .extensions:
-            [
-                (StdKitExecutionPreferences.Key.maxConcurrentProviderLoadsName, "settings.maximumConcurrentProviderLoads"),
-                (StdKitExecutionPreferences.Key.providerRequestMaxAgeName, "settings.requestValidity"),
-                (StdKitExecutionPreferences.Key.providerMaxCachedArchiveSizeName, "settings.maximumCachedArchiveSize"),
-            ]
-        }
-    }
-
-    var keyNames: [String] {
-        if self == .extensions {
-            StdKitExecutionPreferences.providerRuntimeKeyNames
-        } else {
-            keys.map(\.name)
-        }
-    }
-
-    var section: SettingsSection {
-        SettingsSection(
-            pane: .engine,
-            key: titleKey,
-            optionKeys: keys.map(\.optionKey),
-            keywords: keywords,
-            keyNames: keyNames,
-            domain: .shared,
-        )
-    }
-
-    var keywords: [String] {
-        switch self {
-        case .scheduling:
-            ["workers", "stack", "parallel", "concurrency"]
-
-        case .memory:
-            ["workspace", "output", "allocation", "input"]
-
-        case .transport:
-            ["transport", "session", "streaming", "stream", "envelope", "delivery"]
-
-        case .capabilities:
-            ["capabilities", "provider", "onprem", "offprem"]
-
-        case .progress:
-            ["interval", "delta", "throughput", "window", "samples"]
-
-        case .extensions:
-            ["extension", "runtime", "provider", "cache"]
-        }
-    }
 }
 
 enum EngineSections {
-    static let all: [SettingsSection] = EngineGroup.allCases.map(\.section)
+    static let workers = SettingsRow("settings.workers", id: "settings.engine.scheduling.workers")
+    static let parallelEntryReads = SettingsRow(
+        "settings.parallelEntryReads",
+        id: "settings.engine.scheduling.parallelReads",
+    )
+    static let entryReadConcurrency = SettingsRow(
+        "settings.entryReadConcurrency",
+        id: "settings.engine.scheduling.readConcurrency",
+    ) { $0.execution.parallelEntryReads }
+
+    static let workerStackSize = SettingsRow("settings.workerStackSize", id: "settings.engine.memory.stackSize")
+    static let workspaceInitialSize = SettingsRow(
+        "settings.workspaceInitialSize",
+        id: "settings.engine.memory.workspaceInitialSize",
+    )
+    static let workspaceGrowthRounds = SettingsRow(
+        "settings.workspaceGrowthRounds",
+        id: "settings.engine.memory.workspaceGrowthRounds",
+    )
+    static let maxOutputAllocation = SettingsRow(
+        "settings.maximumOutputAllocation",
+        id: "settings.engine.memory.maxOutputAllocation",
+    )
+    static let maxArchiveInputSize = SettingsRow(
+        "settings.maximumArchiveInputSize",
+        id: "settings.engine.memory.maxArchiveInput",
+    )
+
+    static let transport = SettingsRow("settings.transport", id: "settings.engine.transport.transport")
+    static let deliveryMode = SettingsRow("settings.deliveryMode", id: "settings.engine.transport.delivery")
+
+    static let resourceCapabilities = SettingsRow(
+        "settings.resourceCapabilities",
+        id: "settings.engine.capabilities.value",
+    )
+    static let provider = SettingsRow("settings.provider", id: "settings.engine.capabilities.provider")
+
+    static let progressInterval = SettingsRow(
+        "settings.minimumProgressInterval",
+        id: "settings.engine.progress.interval",
+    )
+    static let progressByteDelta = SettingsRow(
+        "settings.minimumProgressByteDelta",
+        id: "settings.engine.progress.byteDelta",
+    )
+    static let throughputSampleWindow = SettingsRow(
+        "settings.throughputSampleWindow",
+        id: "settings.engine.progress.sampleWindow",
+    )
+    static let throughputMaxSamples = SettingsRow(
+        "settings.maximumThroughputSamples",
+        id: "settings.engine.progress.maxSamples",
+    )
+
+    static let maximumConcurrentProviderLoads = SettingsRow(
+        "settings.maximumConcurrentProviderLoads",
+        id: "settings.engine.extensions.providerLoads",
+    )
+    static let requestValidity = SettingsRow("settings.requestValidity", id: "settings.engine.extensions.requestValidity")
+    static let maximumCachedArchiveSize = SettingsRow(
+        "settings.maximumCachedArchiveSize",
+        id: "settings.engine.extensions.cachedArchiveSize",
+    )
+
+    static let all: [SettingsSection] = EngineCatalog.groups.map(\.section)
+}
+
+extension SettingsModel {
+    fileprivate func executionBinding<Value>(
+        _ keyPath: ReferenceWritableKeyPath<StdKitExecutionPreferences.Projection, Value>,
+    ) -> Binding<Value> {
+        Binding(
+            get: { self.settings.execution[keyPath: keyPath] },
+            set: { self.settings.execution[keyPath: keyPath] = $0 },
+        )
+    }
 }

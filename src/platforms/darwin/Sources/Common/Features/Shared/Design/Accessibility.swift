@@ -31,18 +31,33 @@ public enum AccessibilitySettings {
 
     private static func enabled(_ preference: DisplayPreference) -> Bool {
         #if canImport(AppKit)
-            if preference == .reducesMotion { return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-            if preference == .increasesContrast { return NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast }
-            if preference == .reducesTransparency { return NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }
-            if preference == .differentiatesWithoutColor { return NSWorkspace.shared.accessibilityDisplayShouldDifferentiateWithoutColor }
-            return false
-        #else
+            switch preference {
+            case .reducesMotion:
+                NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
 
-            if preference == .reducesMotion { return unsafe UIAccessibility.isReduceMotionEnabled }
-            if preference == .increasesContrast { return unsafe UIAccessibility.isDarkerSystemColorsEnabled }
-            if preference == .reducesTransparency { return unsafe UIAccessibility.isReduceTransparencyEnabled }
-            if preference == .differentiatesWithoutColor { return unsafe UIAccessibility.shouldDifferentiateWithoutColor }
-            return false
+            case .increasesContrast:
+                NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+
+            case .reducesTransparency:
+                NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+
+            case .differentiatesWithoutColor:
+                NSWorkspace.shared.accessibilityDisplayShouldDifferentiateWithoutColor
+            }
+        #else
+            switch preference {
+            case .reducesMotion:
+                unsafe UIAccessibility.isReduceMotionEnabled
+
+            case .increasesContrast:
+                unsafe UIAccessibility.isDarkerSystemColorsEnabled
+
+            case .reducesTransparency:
+                unsafe UIAccessibility.isReduceTransparencyEnabled
+
+            case .differentiatesWithoutColor:
+                unsafe UIAccessibility.shouldDifferentiateWithoutColor
+            }
         #endif
     }
 }

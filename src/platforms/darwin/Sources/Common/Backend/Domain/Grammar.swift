@@ -164,8 +164,6 @@ public struct EntryRange: Equatable, Sendable {
     public var upper: UInt64?
     public var upperExclusive: Bool = false
 
-    public var isUnbounded: Bool { lower == nil && upper == nil }
-
     public func contains(_ value: UInt64) -> Bool {
         if let lower {
             if lowerExclusive ? value <= lower : value < lower { return false }
@@ -378,31 +376,22 @@ private struct Parser {
     private func size(_ argument: String) -> EntryRange? {
         if let keyword = EntryQuery.sizeKeyword(argument) { return keyword }
 
-        if argument.contains("..") {
-            let parts = argument.components(separatedBy: "..")
-            guard parts.count == 2,
-                  let lower = EntryQuery.bytes(parts[0]),
-                  let upper = EntryQuery.bytes(parts[1])
-            else { return nil }
-
-            return EntryRange(lower: lower, upper: upper)
-        }
-        return EntryQuery.bound(argument, scale: EntryQuery.bytes)
+        return range(argument, scale: EntryQuery.bytes)
     }
 
     private func date(_ argument: String) -> EntryRange? {
         if let keyword = EntryQuery.dateKeyword(argument, now: now, calendar: calendar) { return keyword }
 
-        if argument.contains("..") {
-            let parts = argument.components(separatedBy: "..")
-            guard parts.count == 2,
-                  let lower = EntryQuery.instant(parts[0], calendar: calendar),
-                  let upper = EntryQuery.instant(parts[1], calendar: calendar)
-            else { return nil }
+        return range(argument) { EntryQuery.instant($0, calendar: calendar) }
+    }
 
-            return EntryRange(lower: lower, upper: upper)
-        }
-        return EntryQuery.bound(argument) { EntryQuery.instant($0, calendar: calendar) }
+    private func range(_ argument: String, scale: (String) -> UInt64?) -> EntryRange? {
+        guard argument.contains("..") else { return EntryQuery.bound(argument, scale: scale) }
+
+        let parts = argument.components(separatedBy: "..")
+        guard parts.count == 2, let lower = scale(parts[0]), let upper = scale(parts[1]) else { return nil }
+
+        return EntryRange(lower: lower, upper: upper)
     }
 
     private func combine(_ items: [EntryQuery]) -> EntryQuery? {
@@ -438,105 +427,88 @@ extension EntryQuery {
         return EntryRange(lower: value)
     }
 
+    private static let sizeKeywords: [(name: String, range: EntryRange)] = [
+        ("empty", EntryRange(lower: 0, upper: 0)),
+        ("tiny", EntryRange(lower: 0, upper: 10_240)),
+        ("small", EntryRange(lower: 10_241, upper: 102_400)),
+        ("medium", EntryRange(lower: 102_401, upper: 1_048_576)),
+        ("large", EntryRange(lower: 1_048_577, upper: 16_777_216)),
+        ("huge", EntryRange(lower: 16_777_217, upper: 134_217_728)),
+        ("gigantic", EntryRange(lower: 134_217_729, upper: 1_073_741_824)),
+        ("giant", EntryRange(lower: 1_073_741_825)),
+    ]
+
     static func sizeKeyword(_ name: String) -> EntryRange? {
-        switch name.lowercased() {
-        case "empty":
-            EntryRange(lower: 0, upper: 0)
-
-        case "tiny":
-            EntryRange(lower: 0, upper: 10_240)
-
-        case "small":
-            EntryRange(lower: 10_241, upper: 102_400)
-
-        case "medium":
-            EntryRange(lower: 102_401, upper: 1_048_576)
-
-        case "large":
-            EntryRange(lower: 1_048_577, upper: 16_777_216)
-
-        case "huge":
-            EntryRange(lower: 16_777_217, upper: 134_217_728)
-
-        case "gigantic":
-            EntryRange(lower: 134_217_729, upper: 1_073_741_824)
-
-        case "giant":
-            EntryRange(lower: 1_073_741_825)
-
-        default:
-            nil
-        }
+        sizeKeywords.first { $0.name == name.lowercased() }?.range
     }
+
+    private enum DateSpan {
+        case day(offset: Int)
+        case component(Calendar.Component, offset: Int)
+        case rolling(days: Int)
+    }
+
+    private static let dateSpans: [(name: String, span: DateSpan)] = [
+        ("today", .day(offset: 0)),
+        ("yesterday", .day(offset: -1)),
+        ("thisweek", .component(.weekOfYear, offset: 0)),
+        ("lastweek", .component(.weekOfYear, offset: -1)),
+        ("thismonth", .component(.month, offset: 0)),
+        ("lastmonth", .component(.month, offset: -1)),
+        ("thisyear", .component(.year, offset: 0)),
+        ("lastyear", .component(.year, offset: -1)),
+        ("pastweek", .rolling(days: 7)),
+        ("pastmonth", .rolling(days: 30)),
+        ("pastyear", .rolling(days: 365)),
+    ]
 
     static func dateKeyword(_ name: String, now: Date, calendar: Calendar) -> EntryRange? {
-        func dayStart(_ offset: Int) -> UInt64? {
-            guard let start = calendar.dateInterval(of: .day, for: now)?.start,
-                  let shifted = calendar.date(byAdding: .day, value: offset, to: start)
-            else { return nil }
+        guard let span = dateSpans.first(where: { $0.name == name.lowercased() })?.span else { return nil }
 
-            return UInt64(max(0, shifted.timeIntervalSince1970))
-        }
+        switch span {
+        case let .day(offset):
+            return dayRange(offset, now: now, calendar: calendar)
 
-        func span(_ component: Calendar.Component, _ offset: Int) -> EntryRange? {
-            guard let interval = calendar.dateInterval(of: component, for: now),
-                  let start = calendar.date(byAdding: component, value: offset, to: interval.start),
-                  let end = calendar.date(byAdding: component, value: offset, to: interval.end)
-            else { return nil }
+        case let .component(component, offset):
+            return range(of: component, offset: offset, now: now, calendar: calendar)
 
-            return EntryRange(
-                lower: UInt64(max(0, start.timeIntervalSince1970)),
-                upper: UInt64(max(0, end.timeIntervalSince1970 - 1)),
-            )
-        }
-
-        switch name.lowercased() {
-        case "today":
-            guard let start = dayStart(0), let tomorrow = dayStart(1) else { return nil }
-
-            return EntryRange(lower: start, upper: tomorrow > 0 ? tomorrow - 1 : 0)
-
-        case "yesterday":
-            guard let start = dayStart(-1), let today = dayStart(0) else { return nil }
-
-            return EntryRange(lower: start, upper: today > 0 ? today - 1 : 0)
-
-        case "thisweek":
-            return span(.weekOfYear, 0)
-
-        case "lastweek":
-            return span(.weekOfYear, -1)
-
-        case "thismonth":
-            return span(.month, 0)
-
-        case "lastmonth":
-            return span(.month, -1)
-
-        case "thisyear":
-            return span(.year, 0)
-
-        case "lastyear":
-            return span(.year, -1)
-
-        case "pastweek":
-            return rolling(days: 7, now: now)
-
-        case "pastmonth":
-            return rolling(days: 30, now: now)
-
-        case "pastyear":
-            return rolling(days: 365, now: now)
-
-        default:
-            return nil
+        case let .rolling(days):
+            let seconds = Double(days) * 86_400
+            return EntryRange(lower: UInt64(max(0, now.timeIntervalSince1970 - seconds)))
         }
     }
 
-    private static func rolling(days: Int, now: Date) -> EntryRange {
-        let seconds = Double(days) * 86_400
+    private static func dayRange(_ offset: Int, now: Date, calendar: Calendar) -> EntryRange? {
+        guard let start = dayStart(offset, now: now, calendar: calendar),
+              let next = dayStart(offset + 1, now: now, calendar: calendar)
+        else { return nil }
 
-        return EntryRange(lower: UInt64(max(0, now.timeIntervalSince1970 - seconds)))
+        return EntryRange(lower: start, upper: next > 0 ? next - 1 : 0)
+    }
+
+    private static func dayStart(_ offset: Int, now: Date, calendar: Calendar) -> UInt64? {
+        guard let start = calendar.dateInterval(of: .day, for: now)?.start,
+              let shifted = calendar.date(byAdding: .day, value: offset, to: start)
+        else { return nil }
+
+        return UInt64(max(0, shifted.timeIntervalSince1970))
+    }
+
+    private static func range(
+        of component: Calendar.Component,
+        offset: Int,
+        now: Date,
+        calendar: Calendar,
+    ) -> EntryRange? {
+        guard let interval = calendar.dateInterval(of: component, for: now),
+              let start = calendar.date(byAdding: component, value: offset, to: interval.start),
+              let end = calendar.date(byAdding: component, value: offset, to: interval.end)
+        else { return nil }
+
+        return EntryRange(
+            lower: UInt64(max(0, start.timeIntervalSince1970)),
+            upper: UInt64(max(0, end.timeIntervalSince1970 - 1)),
+        )
     }
 
     static func bytes(_ text: String) -> UInt64? {

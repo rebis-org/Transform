@@ -1,4 +1,3 @@
-public import Foundation
 import Macros
 import Substrate
 
@@ -77,71 +76,5 @@ public struct TaskProgressStream<T: Sendable>: AsyncSequence, Sendable {
 
     public func makeAsyncIterator() -> AsyncIterator {
         stream.makeAsyncIterator()
-    }
-}
-
-public enum DirectoryMonitor {
-    @MemberwiseInit(access: "internal")
-    public struct Change: Sendable, Equatable {
-        public var added: [String]
-        public var removed: [String]
-        public var modified: [String]
-
-        public var isEmpty: Bool { added.isEmpty && removed.isEmpty && modified.isEmpty }
-    }
-
-    private struct Stamp: Equatable, Sendable {
-        var size: Int64
-        var modified: Date?
-    }
-
-    public static func changes(at directory: URL, interval: Duration = .seconds(1)) -> AsyncStream<Change> {
-        AsyncStream { continuation in
-            let task = OwnedTask.run {
-                let period = max(.milliseconds(1), interval)
-                var previous = sample(directory)
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: period)
-                    guard !Task.isCancelled else { break }
-
-                    let current = sample(directory)
-                    if let change = difference(from: previous, to: current) {
-                        continuation.yield(change)
-                    }
-                    previous = current
-                }
-                continuation.finish()
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
-    }
-
-    private static func sample(_ directory: URL) -> [String: Stamp] {
-        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isDirectoryKey]
-        guard let entries = try? FileManager.default.contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: keys,
-            options: [],
-        ) else { return [:] }
-
-        var stamps: [String: Stamp] = [:]
-        for entry in entries {
-            let values = try? entry.resourceValues(forKeys: Set(keys))
-            stamps[entry.lastPathComponent] = Stamp(
-                size: Int64(values?.fileSize ?? 0),
-                modified: values?.contentModificationDate,
-            )
-        }
-        return stamps
-    }
-
-    private static func difference(from previous: [String: Stamp], to current: [String: Stamp]) -> Change? {
-        let added = current.keys.filter { previous[$0] == nil }.sorted()
-        let removed = previous.keys.filter { current[$0] == nil }.sorted()
-        let modified = current.keys
-            .filter { previous[$0] != nil && previous[$0] != current[$0] }
-            .sorted()
-        let change = Change(added: added, removed: removed, modified: modified)
-        return change.isEmpty ? nil : change
     }
 }
