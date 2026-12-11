@@ -663,7 +663,12 @@ func target(_ spec: AppSpec) -> Target {
         bundleId: Identity.bundle,
         deploymentTargets: row.floor,
         infoPlist: .file(path: Path(stringLiteral: "\(row.appRoot)/Support/Info.plist")),
-        sources: SourceFilesList(globs: ["\(row.appRoot)/Sources/**"]),
+        sources: SourceFilesList(globs: [
+            .glob(
+                Path(stringLiteral: "\(row.appRoot)/Sources/**"),
+                excluding: [Path(stringLiteral: "\(row.appRoot)/Sources/App/**")],
+            ),
+        ]),
         resources: spec.resources,
         copyFiles: spec.copyFiles,
         entitlements: .file(path: Path(stringLiteral: "\(row.appRoot)/Support/Info.entitlements")),

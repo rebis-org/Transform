@@ -44,6 +44,10 @@ package struct DropZoneSection: View {
                 RoundedRectangle(cornerRadius: Dimensions.Radius.card, style: .continuous)
                     .fill(isTargeted ? Wash.active.opacity(Wash.opacity) : .clear),
             )
+            .background(
+                WorkbenchCard<EmptyView>.defaultSurface,
+                in: RoundedRectangle(cornerRadius: Dimensions.Radius.card, style: .continuous),
+            )
             .contentShape(Rectangle())
         }
         .overlay(
@@ -129,6 +133,7 @@ package struct ArchiveSearchSection: View {
                 TextField(#localized("home.searchArchivesPrompt"), text: $query)
                     .textFieldStyle(.roundedBorder)
                     .accessibilityIdentifier("home.archiveSearch")
+                    .accessibilityLabel(#localized("home.searchArchivesPrompt"))
 
                 if !query.isEmpty {
                     if invalidQuery {
