@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-MO">
+<head>
+    <meta charset="utf-8">
+    <meta name="AppleTitle" content="術語表">
+    <meta name="robots" content="anchors">
+    <title>術語表：Transform 幫助</title>
+
+    <style>
+        body { font-family: -apple-system, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.6; color: #1c1c1e; }
+        h1 { font-size: 1.55rem; border-bottom: 1px solid rgba(127,127,127,0.35); padding-bottom: 0.4rem; }
+        h2 { font-size: 1.12rem; margin-top: 1.9rem; }
+        h3 { font-size: 1rem; margin-top: 1.2rem; }
+        p, li { font-size: 0.93rem; }
+        code { font-size: 0.86rem; font-family: ui-monospace, Menlo, monospace; background: rgba(127,127,127,0.12); padding: 0 0.25em; border-radius: 4px; }
+        table { border-collapse: collapse; width: 100%; font-size: 0.88rem; margin: 0.6rem 0; }
+        th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid rgba(127,127,127,0.25); vertical-align: top; }
+        th { font-weight: 600; }
+        a { color: inherit; text-decoration: none; }
+        a:hover { text-decoration: underline; text-underline-offset: 3px; }
+        nav ol.toc { padding-left: 1.4rem; }
+        nav ol.toc li { margin: 0.3rem 0; font-weight: 500; }
+        .note { font-size: 0.85rem; color: #6e6e73; }
+    </style>
+
+</head>
+<body>
+<a name="glossary"></a>
+
+<h1>術語表</h1><p><strong>程序</strong>根據 StdK <strong>引擎</strong>（libstd 庫）。本章節：解釋被根據的術語與在<strong>程序</strong>中成為<strong>能力</strong>的詞彙；不解釋行業詞彙。</p><h2>內核</h2><ul><li><p><strong>內核</strong>：容器的讀取工作（<strong>列出</strong>、就地編輯、合併多分卷集、匹配排除<strong>規則</strong>、跨檔搜尋）。</p></li></ul><h2>引擎</h2><ul><li><p><strong>引擎</strong>（StdK，libstd 庫）：字節工作（編碼與解碼、限制資源、運行檢查）。</p></li></ul><h3>傳輸與提交</h3><ul><li><p><strong>Envelope</strong>。提交完整請求，接收完整響應。輸入經由內存映射，頁面經由文件緩存。</p></li><li><p><strong>Session</strong>。調用固定存儲，分步驅動<strong>引擎</strong>，使編解碼器不需要暫存完整負載。解碼：gzip、zlib、deflate、LZ4 與 Brotli；編碼：gzip、zlib 與 deflate。回退至 <strong>Envelope</strong>。</p></li><li><p><strong>Stream</strong>。<strong>內核</strong>以流式源邊界從文件拉取字節，因此，<strong>列出</strong>歸檔不在<strong>程序</strong>中暫存完整文件副本。該傳輸以歸檔<strong>列出</strong>為限。</p></li><li><p><strong>模式</strong>。“默認”為 xz 與 zstd 選擇<strong>驗證</strong>交付，其他回退至“驗證”；“驗證”暫存完整輸出，經由完整檢查而提交。</p></li><li><p><strong>工作區</strong>。調用提供的內存，承載一次<strong>引擎</strong>調用的臨時分配。</p></li></ul><h3>其他</h3><ul><li><p><strong>握手</strong>。啓動時<strong>驗證引擎</strong>目錄的 epoch 編號與調用方編譯時期望的一致。不匹配時調用方拒絕運行，而不是回退到舊版行為。“設置 &gt; 診斷 &gt; ABI 握手”顯示其狀態。</p></li><li><p><strong>列出</strong>。<strong>內核</strong>的枚舉操作。注意：<strong>列出</strong>不是<strong>瀏覽</strong>（<strong>程序</strong>的交互，瀏覽界面顯示已經<strong>列出</strong>的條目）。</p></li></ul><h2>配置</h2><p><strong>預製件</strong>。可以命名、可以編輯、可以複用。不存儲密碼或<strong>引擎</strong>策略。</p><p><strong>預設</strong>。被固定的<strong>預製件</strong>。</p><h2>規則</h2><p><strong>規則</strong>。<strong>規則</strong>面板中的命名的聲明：語法、<strong>極性</strong>、<strong>模式</strong>與目標；目標為“路徑”或“文件類型”之一。</p><p><strong>路徑規則</strong>。操作是否處理該路徑：正向<strong>規則</strong>排除匹配項，反向<strong>規則</strong>取消排除匹配項。</p><p><strong>文件類型規則</strong>。為匹配的條目名稱添加或移除 <code>type:</code> 讀取的類別。</p><p><strong>Atom</strong>。命名的<strong>模式</strong>文本片段，以 <code>${name}</code> 引用。</p><p><strong>序列</strong>。對路徑或名稱求值的啓用<strong>規則</strong>列表。</p><h2>設置</h2><p><strong>Good、Nice、Lazy 與 Chain</strong>。Deflate 搜尋控制：Good 與 Nice 調整匹配長度；Lazy 限制惰性匹配；Chain 限制搜尋鏈長度。</p><p><strong>能力</strong>、<strong>能力位集</strong>。位掩碼的各該位對應各該限制：編碼大小、解碼大小、工作區容量、條目數量。某位為 1 時強制執行對應限制；為 0 時不強制，界面顯示“默認”。</p><p><strong>工作區增長輪數</strong>。工作區初始分配之後可以按輪增長，每輪追加固定增量：0 輪不增長，1 至 64 輪逐輪追加。增長髮生在<strong>引擎</strong>報告容量不足之前，因此，該設置減少因工作區耗盡而終止的調用。</p><p><strong>Seam</strong>。對每個<strong>能力</strong>的實現的選擇。</p><p><strong>Provider</strong>。Onprem：自實現。Offprem：Zig 標準庫實現。</p><p><strong>Portable Axis</strong>。每個 Onprem <strong>能力</strong>的布爾。為真時，不支持：彙編、SIMD 與硬件擴展。</p><p><strong>Executor</strong>。調用注入的 vtable 組件，類似 allocator 的選擇<strong>模式</strong>。默認內聯（返回之前運行任務）；線程根據 std.Io.Threaded。<strong>引擎</strong>沒有隱藏的運行時、線程池或全局狀態。</p><p><strong>Lane Decoder</strong>。解碼的多緩衝對應物：在注入的<strong>Executor</strong>以波次執行，<code>max_lanes</code> 上限為 8。波次是全歸併，駐留工作不超出聲明的 Lane 數。</p><p><strong>Machine</strong>。協議狀態機宿主形狀。事件由宿主傳遞；向 grammar 與 primitive 運行。</p><p><strong>Callback Source</strong>。為完整調用提供穩定字節快照的輸入源。</p><p><strong>Direct Span</strong>。滿足<strong>Callback Source</strong>穩定快照屬性的輸入或輸出：內存中的連續字節。</p><p><strong>Catalog</strong>。編解碼器配置文件，在“設置 &gt; 診斷 &gt; 調試”中顯示。</p>
+
+</body>
+</html>

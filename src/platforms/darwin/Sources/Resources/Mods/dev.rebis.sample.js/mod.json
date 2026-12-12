@@ -1,0 +1,21 @@
+{
+  "schema" : 1,
+  "abi" : {
+    "max" : 1,
+    "min" : 1
+  },
+  "capabilities" : [
+    {
+      "capability" : "rules",
+      "version" : 1
+    }
+  ],
+  "entry" : "main.js",
+  "frontend" : "js",
+  "id" : "dev.rebis.sample.js",
+  "limits" : {
+
+  },
+  "name" : "Sample Rules (JavaScript)",
+  "version" : "0.1.0"
+}

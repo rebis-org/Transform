@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-MO">
+<head>
+    <meta charset="utf-8">
+    <meta name="AppleTitle" content="瀏覽、搜尋與視圖選項">
+    <meta name="robots" content="anchors">
+    <title>瀏覽、搜尋與視圖選項：Transform 幫助</title>
+
+    <style>
+        body { font-family: -apple-system, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.6; color: #1c1c1e; }
+        h1 { font-size: 1.55rem; border-bottom: 1px solid rgba(127,127,127,0.35); padding-bottom: 0.4rem; }
+        h2 { font-size: 1.12rem; margin-top: 1.9rem; }
+        h3 { font-size: 1rem; margin-top: 1.2rem; }
+        p, li { font-size: 0.93rem; }
+        code { font-size: 0.86rem; font-family: ui-monospace, Menlo, monospace; background: rgba(127,127,127,0.12); padding: 0 0.25em; border-radius: 4px; }
+        table { border-collapse: collapse; width: 100%; font-size: 0.88rem; margin: 0.6rem 0; }
+        th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid rgba(127,127,127,0.25); vertical-align: top; }
+        th { font-weight: 600; }
+        a { color: inherit; text-decoration: none; }
+        a:hover { text-decoration: underline; text-underline-offset: 3px; }
+        nav ol.toc { padding-left: 1.4rem; }
+        nav ol.toc li { margin: 0.3rem 0; font-weight: 500; }
+        .note { font-size: 0.85rem; color: #6e6e73; }
+    </style>
+
+</head>
+<body>
+<a name="browsing"></a>
+
+<h1>瀏覽、搜尋與視圖選項</h1><h2>搜尋</h2><table>
+<tr><th>位置</th><th>查詢範圍</th><th>命中</th></tr>
+<tr><td><b>瀏覽</b>的搜尋框</td><td>當前歸檔的列表</td><td>匹配器為每條<b>列出</b>的條目評分，保留達到下限的行。</td></tr>
+<tr><td>工作台的搜尋卡片</td><td>你至少瀏覽一次的歸檔</td><td>條目索引決定行的命中；相關程度決定行的次序。</td></tr>
+<tr><td>聚焦的搜尋框</td><td>菜單命令、最近歸檔、當前歸檔的條目</td><td>一個匹配器評分；範圍選擇收窄被評分的集合。</td></tr>
+<tr><td>設置的搜尋框</td><td>當前範圍與當前構建顯示的面板行</td><td>匹配作用的行。</td></tr>
+<tr><td>幫助的搜尋框</td><td>手冊</td><td>手冊的索引。</td></tr>
+</table><h3>瀏覽的搜尋框</h3><p>“視圖選項 &gt; 搜尋匹配方式”決定輸入如何被讀取：</p><ul><li><p>“自動”：根據 UTF-8 計算不足四個字節時，精確匹配；否則，容錯匹配。</p></li><li><p>“包含”：要求條目含有連續文字。</p></li><li><p>“模糊”：詞首與大寫字母分界得分更高，因此，可以排列分散的命中。</p></li></ul><p>評分根據去重之後的名稱計算，並根據查詢與列表版本緩存；名稱達到 256 個時，並行評分，並根據次序合併。</p><h3>搜尋卡片</h3><p>每次<strong>列出</strong>在一個事務替換該歸檔的索引行。卡片搜尋至少<strong>瀏覽</strong>過一次的歸檔。卡片請求至多 100 行命中，索引根據歸檔、路徑返回；卡片顯示其中得分最高的 50 行。“視圖選項 &gt; 條目搜尋範圍”在已經索引歸檔與最近歸檔之間選擇；點擊命中項<strong>瀏覽</strong>其歸檔。</p><p>歸檔從磁盤消失時，其命中在應用結果上限之前被丟棄。歸檔內容改變時，行保留到下一次<strong>列出</strong>。</p><p>查詢在關鍵詞之外接受過濾器：</p><ul><li><p><code>ext:png;jpg</code> 保留擴展名；<code>type:image</code> 保留類別（image、audio、movie、text、doc、code、archive、spreadsheet、presentation、pdf、app、font）；<code>file:</code> 與 <code>folder:</code> 保留類型。</p></li><li><p><code>size:&gt;1m</code>、<code>size:1m..10m</code> 或 <code>size:large</code> 保留大小區間。單位接受 <code>b</code>、<code>k</code>、<code>kb</code>、<code>kib</code>、<code>m</code>、<code>mb</code>、<code>mib</code>、<code>g</code>、<code>gb</code>、<code>gib</code>、<code>t</code> 與 <code>p</code>；裸數字表示“不小於”。</p></li><li><p><code>dm:today</code> 或 <code>dm:2024-01-01..2024-03-31</code> 保留日期區間；接受某日、比較，以及 <code>yesterday</code>、<code>thisweek</code>、<code>lastweek</code>、<code>thismonth</code>、<code>lastmonth</code>、<code>thisyear</code>、<code>lastyear</code>、<code>pastweek</code>、<code>pastmonth</code>、<code>pastyear</code>。</p></li><li><p><code>*</code> 與 <code>?</code> 是詞內通配符；引號保持字面：<code>"*.rs"</code> 查找名為 <code>*.rs</code> 的文件，<code>*.rs</code> 查找 Rust 源文件。</p></li><li><p><code>!詞</code> 排除，<code>|</code> 取其中之一，括號分組。優先級為 <code>!</code> 最高、<code>|</code> 次之、並列關鍵詞為“與”；例如：<code>foo bar|baz</code> 表示 <code>foo AND (bar OR baz)</code>。</p></li><li><p>容器未聲明大小或修改時間時，對應約束為否。例如：<code>!size:&gt;1m</code> 不排除該條目。</p></li></ul><h3>聚焦</h3><p>點按 ⇧⌘P 打開面板。菜單拒絕的命令不出現；最近歸檔根據最近打開排序；沒有打開歸檔時，面板不顯示條目。點按 ⌃1 至 ⌃4 分別搜尋全部、命令、最近歸檔與當前歸檔；↑ 與 ↓ 移動選中項，回車激活，Esc 關閉。</p><p>命令根據其在菜單中的行為運行；歸檔行打開該歸檔；條目行在瀏覽器中選中該條目，必要時，展開其所在資料夾。</p><h3>相關程度</h3><p>“設置 &gt; 通用 &gt; 相關程度”存放匹配器讀取的四個值：</p><ul><li><p>“路徑深度”：Ignore、Slight、Moderate 或 Strong。條目在歸檔根目錄以下每深一層失去部分分數；排序不改變索引已經決定的集合。</p></li><li><p>“容錯程度”：None、One edit、Two edits 或 Three edits。條目與查詢至多可以相差多少個編輯。</p></li><li><p>“匹配程度”：Lenient、Standard 或 Strict。條目需要達到的分數下限。</p></li><li><p>“評分側重”：Balanced、Contiguous runs、Early hits 或 Word starts。分數的獎勵。</p></li></ul><p>一般地，這些值同時決定條目是否出現及其次序；例外地，搜尋卡片的索引已經決定條目集合，這些值決定次序。</p><h2>預覽</h2><p>“視圖選項 &gt; 顯示預覽”打開尾隨窗格；拖動分隔線改變寬度。空格鍵打開共享的系統預覽面板，它懸浮在所有窗口之上；↑ 與 ↓ 移動瀏覽選擇，空格鍵或 Esc 關閉面板。</p><p>不可以預覽資料夾、符號鏈接、空條目、超過預覽大小上限的條目、沒有密碼的加密條目。</p><h2>鍵盤快捷鍵</h2><table>
+<tr><th>可以重映射的命令</th><th>快捷鍵</th></tr>
+<tr><td>歸檔</td><td>⇧⌘N</td></tr>
+<tr><td>解檔</td><td>⌘E</td></tr>
+<tr><td>壓縮</td><td>⇧⌘C</td></tr>
+<tr><td>解壓</td><td>⌘D</td></tr>
+<tr><td><b>瀏覽</b></td><td>⇧⌘B</td></tr>
+<tr><td>裝載</td><td>⇧⌘M</td></tr>
+<tr><td>顯示</td><td>⌘N</td></tr>
+<tr><td>運行</td><td>⌘R</td></tr>
+<tr><td>取消</td><td>⌘.</td></tr>
+<tr><td>工具欄</td><td>⌘⌥T</td></tr>
+<tr><td>顯示隱藏文件</td><td>⇧⌘.</td></tr>
+<tr><td>顯示路徑欄</td><td>⌘⌥P</td></tr>
+<tr><td>校驗</td><td>⇧⌘K</td></tr>
+<tr><td>實時日誌</td><td>⇧⌘L</td></tr>
+<tr><td>聚焦</td><td>⇧⌘P</td></tr>
+</table><table>
+<tr><th>不可以重映射的命令</th><th>快捷鍵</th></tr>
+<tr><td>設置</td><td>⌘,</td></tr>
+<tr><td>視圖選項</td><td>⌘J</td></tr>
+<tr><td>預覽面板</td><td>空格鍵</td></tr>
+<tr><td>列表 / 圖標 / 列 / 大綱視圖</td><td>⌘1 / ⌘2 / ⌘3 / ⌘4</td></tr>
+<tr><td>進入全屏幕</td><td>⌃⌘F</td></tr>
+<tr><td>收起</td><td>⌘M</td></tr>
+</table><p>在“設置 &gt; 快捷鍵”中重映射。</p><h2>視圖選項</h2><p><strong>瀏覽</strong>歸檔時打開菜單欄“視圖 &gt; 視圖選項”（⌘J）。</p><p>步長根據區間跨度除以十六後取整齊數生成；收窄區間不改變點擊落點。有界行的默認值、步長與區間：</p><table>
+<tr><th>行</th><th>默認值</th><th>步長</th><th>區間</th></tr>
+<tr><td>圖標大小</td><td>64 pt</td><td>8 pt</td><td>32 至 256 pt</td></tr>
+<tr><td>列視圖最小列寬</td><td>160 pt</td><td>10 pt</td><td>80 至 600 pt</td></tr>
+<tr><td>大綱每級縮進</td><td>16 pt</td><td>2 pt</td><td>0 至 64 pt</td></tr>
+<tr><td>默認展開深度</td><td>1 層</td><td>1 層</td><td>0 至 64 層</td></tr>
+<tr><td>隱藏項目淡化</td><td>70%</td><td>—</td><td>20% 至 100%</td></tr>
+</table><p>列表視圖的列寬：40 至 1,200 pt；默認寬度根據列為名稱 280 pt、大小 100 pt、類型 120 pt、修改日期 180 pt、存儲大小 120 pt。</p>
+
+</body>
+</html>

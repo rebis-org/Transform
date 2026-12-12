@@ -253,37 +253,37 @@
         "en-GB" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "en.help"
+            "value" : "en-US.help"
           }
         },
         "en-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "en.help"
+            "value" : "en-US.help"
           }
         },
         "zh-Hans-CN" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zh-Hans.help"
+            "value" : "zh-Hans-CN.help"
           }
         },
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zh-Hant.help"
+            "value" : "zh-Hant-HK.help"
           }
         },
         "zh-Hant-MO" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zh-Hant.help"
+            "value" : "zh-Hant-HK.help"
           }
         },
         "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "zh-Hant.help"
+            "value" : "zh-Hant-TW.help"
           }
         }
       }
@@ -324,7 +324,7 @@
         "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Transform 幫助"
+            "value" : "Transform 說明"
           }
         }
       }

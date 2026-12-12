@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh-Hans-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="AppleTitle" content="操作">
+    <meta name="robots" content="anchors">
+    <title>操作：Transform 帮助</title>
+
+    <style>
+        body { font-family: -apple-system, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.6; color: #1c1c1e; }
+        h1 { font-size: 1.55rem; border-bottom: 1px solid rgba(127,127,127,0.35); padding-bottom: 0.4rem; }
+        h2 { font-size: 1.12rem; margin-top: 1.9rem; }
+        h3 { font-size: 1rem; margin-top: 1.2rem; }
+        p, li { font-size: 0.93rem; }
+        code { font-size: 0.86rem; font-family: ui-monospace, Menlo, monospace; background: rgba(127,127,127,0.12); padding: 0 0.25em; border-radius: 4px; }
+        table { border-collapse: collapse; width: 100%; font-size: 0.88rem; margin: 0.6rem 0; }
+        th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid rgba(127,127,127,0.25); vertical-align: top; }
+        th { font-weight: 600; }
+        a { color: inherit; text-decoration: none; }
+        a:hover { text-decoration: underline; text-underline-offset: 3px; }
+        nav ol.toc { padding-left: 1.4rem; }
+        nav ol.toc li { margin: 0.3rem 0; font-weight: 500; }
+        .note { font-size: 0.85rem; color: #6e6e73; }
+    </style>
+
+</head>
+<body>
+<a name="operations"></a>
+
+<h1>操作</h1><h2>表单</h2><table>
+<tr><th>字段</th><th><b>规则</b></th></tr>
+<tr><td>源文件</td><td>归档支持多个源；否则，不支持。</td></tr>
+<tr><td>目标位置或解档到</td><td>容量计在磁盘使用率达到 80% 时变黄、95% 及以上变红。</td></tr>
+<tr><td>格式或编码</td><td>归档与压缩提供选择器；解档显示检测结果，解压显示只读的检测到的编码。</td></tr>
+<tr><td><b>规则</b></td><td>“继承自设置”计入已经存储的<b>规则</b>；“本次运行附加规则”作用当前运行。</td></tr>
+<tr><td>密码参数</td><td>设置密码、KDF 轮数上限与密码期限。ZIP 支持 ZipCrypto、AES-128/192/256；7z 与 RAR5 支持 AES-256。留空创建不加密归档；密码不进入<b>预制件</b>或<b>预设</b>。</td></tr>
+<tr><td>安全限制</td><td>归档、解档与解压限制输出大小：没有限制、100 MB、1 GB、4 GB 或自定义字节数。</td></tr>
+<tr><td>配置</td><td><b>预制件</b>；<b>预设</b>。</td></tr>
+<tr><td>运行</td><td>关闭表单不停止任务。暂停的任务等待，取消的任务可以再次运行。</td></tr>
+</table><p>表单按关闭时的选择重新打开；“设为默认”的配置优先该选择。</p><h3>其他</h3><ul><li><p>Zstd。“语料训练词典”在第一次写入之前训练，整份语料保留在内存中。训练学习重复出现的字符串；词典作用本次运行，语料应当被样本大小整除。</p></li><li><p>TAR。解档时，可以“继承隔离属性”并“跳过需要密码的条目”；归档时的反斜杠、空目录与<strong>模式</strong>处理由<strong>预制件</strong>决定。</p></li><li><p>解码。“解码窗口”、Zstd 字典文件、PPMd 解包大小、Delta 距离、BCJ 过滤器与 Start offset 由所选方法决定。</p></li></ul><h2>布局</h2><p>归档持有顶层文件夹时，解档写入目标目录；否则，条目落入以归档命名的文件夹。“剥离路径层级” 0 至 64 在写入前从每条路径去掉相应数量的前导层级，因此，1 去掉归档自身的顶层文件夹，2 去掉其下的文件夹。</p><p>名称冲突根据解档<strong>预制件</strong>的“重复名称”选择追加计数（<code>name 2</code>、<code>name 3</code>……）或替换现有文件夹；解档的文件与文件夹接收该<strong>预制件</strong>的“文件权限”与“目录权限”。</p><p>归档将一条路径同时声明为文件与目录时，目录保留该路径，文件改写到带 <code>(conflict N)</code> 后缀的同级名称。</p><h2>符号链接</h2><p>归档根据解档<strong>预制件</strong>的符号链接策略：“拒绝”在链接处停止；“跳过”跳过该链接；“归档为文件”存储链接指向的文件。</p><p>“软件包子项”决定是否进入包与 bundle。</p><h2>加密</h2><p>ZIP、7z 与 RAR 支持密码。7z 支持将报头编码为明文、压缩或加密；RAR 支持加密报头。</p><p>密码根据“设置 &gt; 通用 &gt; 任务”的类别存入平台钥匙串。</p><h2>原子性</h2><p>输出写入目标旁边的暂存位置，并以原子重命名提交。隔离元数据的继承受沙盒限制。</p><h2>校验和</h2><p>校验命令读取一个文件并报告摘要。</p><table>
+<tr><th>行</th><th>长度</th></tr>
+<tr><td>CRC32</td><td>4 字节</td></tr>
+<tr><td>XXH64</td><td>8 字节</td></tr>
+<tr><td>SHA-256</td><td>32 字节</td></tr>
+<tr><td>HMAC-SHA-256</td><td>32 字节</td></tr>
+</table><p>HMAC 密钥不存储。把值粘贴到“标准校验和”时，面板根据摘要长度选算法并比较，接受十六进制值、<code>0x</code> 前缀、<code>sha256sum</code> 行和 BSD <code>SHA256 (file) = value</code> 行。</p><h2>任务</h2><p>任务卡片显示标题、开始时间、进度、吞吐量与预计剩余时间。</p><p>开始时间：今日显示时钟时间，其他日期同时显示日期。</p><p>取消是否询问、重新启动时是否继续未结束任务，由“设置 &gt; 通用 &gt; 任务”决定。完成与完成且警告是被动通知；失败是主动通知，因为后者需要读者注意。</p><h2>吞吐量图表</h2><p>HUD 图表根据采样窗口画每个分段的峰值；平均值抹平停顿，累计计数回退表示重置。</p><p>图表分辨率由“设置 &gt; 通用 &gt; 进度”决定。</p>
+
+</body>
+</html>

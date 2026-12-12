@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE dictionary SYSTEM "file://localhost/System/Library/DTDs/sdef.dtd">
+<dictionary title="Transform Terminology" xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="file:///System/Library/ScriptingDefinitions/CocoaStandard.sdef" xpointer="xpointer(/dictionary/suite)"/>
+
+  <suite name="Transform Suite" code="Trsf" description="Create and open archives and compressed streams.">
+    <command name="archive" code="Trsfarch" description="Creates one archive from files and folders.">
+      <cocoa class="TransformOperationCommand"/>
+      <direct-parameter type="list of file" description="The files and folders to archive. A folder is archived with its contents."/>
+      <parameter name="to" code="to  " type="file" optional="yes" description="The folder for the output. The first input's folder applies when this is omitted."/>
+      <result type="list of file" description="The archive the operation created."/>
+    </command>
+
+    <command name="unarchive" code="Trsfunar" description="Extracts one archive to a folder.">
+      <cocoa class="TransformOperationCommand"/>
+      <direct-parameter type="list of file" description="The archives to extract. Each archive becomes one output folder."/>
+      <parameter name="to" code="to  " type="file" optional="yes" description="The folder for the output. The first input's folder applies when this is omitted."/>
+      <result type="list of file" description="The folders the operation created."/>
+    </command>
+
+    <command name="compress" code="Trsfcomp" description="Compresses one file into a single stream.">
+      <cocoa class="TransformOperationCommand"/>
+      <direct-parameter type="list of file" description="The files to compress. Each file becomes its own compressed stream."/>
+      <parameter name="to" code="to  " type="file" optional="yes" description="The folder for the output. The first input's folder applies when this is omitted."/>
+      <result type="list of file" description="The compressed streams the operation created."/>
+    </command>
+
+    <command name="decompress" code="Trsfdeco" description="Decompresses one compressed stream.">
+      <cocoa class="TransformOperationCommand"/>
+      <direct-parameter type="list of file" description="The compressed streams to decompress. Each stream becomes its own file."/>
+      <parameter name="to" code="to  " type="file" optional="yes" description="The folder for the output. The first input's folder applies when this is omitted."/>
+      <result type="list of file" description="The files the operation created."/>
+    </command>
+  </suite>
+</dictionary>

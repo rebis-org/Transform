@@ -158,7 +158,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選擇一個文件或文件夾。"
+            "value" : "選擇一個文件或資料夾。"
           }
         },
         "zh-Hant-TW" : {
@@ -544,7 +544,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "http 以迴環地址為限。遠程服務器使用 https。"
+            "value" : "http 以迴環地址為限。遠程伺服器使用 https。"
           }
         },
         "zh-Hant-TW" : {
@@ -993,12 +993,6 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "父文件夾"
-          }
-        },
-        "zh-Hant-TW" : {
-          "stringUnit" : {
-            "state" : "translated",
             "value" : "父資料夾"
           }
         }
@@ -1182,12 +1176,6 @@
           }
         },
         "zh-Hant-HK" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文件夾"
-          }
-        },
-        "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "資料夾"
@@ -1490,12 +1478,6 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "文件夾中沒有可以預覽的內容。"
-          }
-        },
-        "zh-Hant-TW" : {
-          "stringUnit" : {
-            "state" : "translated",
             "value" : "資料夾中沒有可以預覽的內容。"
           }
         }
@@ -1669,12 +1651,6 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索條目"
-          }
-        },
-        "zh-Hant-TW" : {
-          "stringUnit" : {
-            "state" : "translated",
             "value" : "搜尋條目"
           }
         }
@@ -1692,13 +1668,13 @@
         "zh-Hans-CN" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "浏览器"
+            "value" : "浏览"
           }
         },
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "瀏覽器"
+            "value" : "瀏覽"
           }
         }
       }
@@ -1939,7 +1915,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "付費格式。請在「設定」>「Paid」中升級。"
+            "value" : "付費格式。請在「設置」>「Paid」中升級。"
           }
         },
         "zh-Hant-TW" : {
@@ -1968,13 +1944,13 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "部分工作流程需要 Paid。請在「設定」>「Paid」中升級。"
+            "value" : "部分工作流需要 Paid。請在「設置」>「Paid」中升級。"
           }
         },
         "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "部分工作流程需要 Paid。請在「設定」>「Paid」中升級。"
+            "value" : "部分工作流需要 Paid。請在「設定」>「Paid」中升級。"
           }
         }
       }
@@ -2159,6 +2135,12 @@
             "state" : "translated",
             "value" : "不能讀取發行説明。"
           }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不能讀取發行說明。"
+          }
         }
       }
     },
@@ -2204,6 +2186,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Transform 的發行説明"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transform 的發行說明"
           }
         }
       }
@@ -2844,6 +2832,12 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
+            "value" : "實時日誌"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
             "value" : "即時日誌"
           }
         }
@@ -2867,7 +2861,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟應用程式日誌的即時唯讀檢視"
+            "value" : "打開應用日誌的實時只讀視圖"
           }
         },
         "zh-Hant-TW" : {
@@ -3063,12 +3057,6 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索命令、最近歸檔與當前歸檔中的條目"
-          }
-        },
-        "zh-Hant-TW" : {
-          "stringUnit" : {
-            "state" : "translated",
             "value" : "搜尋命令、最近歸檔與當前歸檔中的條目"
           }
         }
@@ -3113,12 +3101,6 @@
           }
         },
         "zh-Hant-HK" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "解檔到目標文件夾"
-          }
-        },
-        "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "解檔到目標資料夾"
@@ -4067,7 +4049,7 @@
             "value" : "搜索"
           }
         },
-        "zh-Hant-TW" : {
+        "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜尋"
@@ -4612,7 +4594,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需要文件夾訪問權限"
+            "value" : "需要資料夾訪問權限"
           }
         },
         "zh-Hant-TW" : {
@@ -5079,7 +5061,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自定義文件夾圖標"
+            "value" : "自定義資料夾圖標"
           }
         },
         "zh-Hant-TW" : {
@@ -5358,6 +5340,12 @@
             "state" : "translated",
             "value" : "：Transform 幫助"
           }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "：Transform 說明"
+          }
         }
       }
     },
@@ -5512,7 +5500,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "將文件或文件夾拖放到此處"
+            "value" : "將文件或資料夾拖放到此處"
           }
         },
         "zh-Hant-TW" : {
@@ -5578,7 +5566,7 @@
             "value" : "搜索"
           }
         },
-        "zh-Hant-TW" : {
+        "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜尋"
@@ -5650,12 +5638,6 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索查詢沒有效力"
-          }
-        },
-        "zh-Hant-TW" : {
-          "stringUnit" : {
-            "state" : "translated",
             "value" : "搜尋查詢沒有效力"
           }
         }
@@ -5677,12 +5659,6 @@
           }
         },
         "zh-Hant-HK" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "修正查詢語法。"
-          }
-        },
-        "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "修正查詢語法。"
@@ -5710,12 +5686,6 @@
             "state" : "translated",
             "value" : "未找到「%1$@」的相關結果"
           }
-        },
-        "zh-Hant-TW" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "找不到「%1$@」的相關結果"
-          }
         }
       }
     },
@@ -5735,12 +5705,6 @@
           }
         },
         "zh-Hant-HK" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "檢查拼寫，或換個搜索詞。"
-          }
-        },
-        "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "檢查拼寫，或換個搜尋詞。"
@@ -5865,6 +5829,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工作台"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作臺"
           }
         }
       }
@@ -6609,6 +6579,12 @@
             "state" : "translated",
             "value" : "發行説明"
           }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "發行說明"
+          }
         }
       }
     },
@@ -6964,7 +6940,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "將文件或文件夾拖放到此處。"
+            "value" : "將文件或資料夾拖放到此處。"
           }
         },
         "zh-Hant-TW" : {
@@ -7663,6 +7639,12 @@
             "state" : "translated",
             "value" : "Transform 正在後台處理"
           }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transform 正在後臺處理"
+          }
         }
       }
     },
@@ -7730,7 +7712,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需要文件夾訪問權限以解檔到此處。"
+            "value" : "需要資料夾訪問權限以解檔到此處。"
           }
         },
         "zh-Hant-TW" : {
@@ -9698,12 +9680,6 @@
             "state" : "translated",
             "value" : "跳過需要密碼的條目"
           }
-        },
-        "zh-Hant-TW" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "跳過需要密碼的項目"
-          }
         }
       }
     },
@@ -10488,6 +10464,12 @@
             "state" : "translated",
             "value" : "管理訂閲"
           }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理訂閱"
+          }
         }
       }
     },
@@ -10510,6 +10492,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有被管理的訂閲。"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有被管理的訂閱。"
           }
         }
       }
@@ -10676,12 +10664,6 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選取解檔內容的存放文件夾。"
-          }
-        },
-        "zh-Hant-TW" : {
-          "stringUnit" : {
-            "state" : "translated",
             "value" : "選取解檔內容的存放資料夾。"
           }
         }
@@ -10705,7 +10687,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選取需要壓縮到歸檔中的文件或文件夾。"
+            "value" : "選取需要壓縮到歸檔中的文件或資料夾。"
           }
         },
         "zh-Hant-TW" : {
@@ -11039,12 +11021,6 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "個文件夾"
-          }
-        },
-        "zh-Hant-TW" : {
-          "stringUnit" : {
-            "state" : "translated",
             "value" : "個資料夾"
           }
         }
@@ -11066,12 +11042,6 @@
           }
         },
         "zh-Hant-HK" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "個文件夾"
-          }
-        },
-        "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "個資料夾"
@@ -11144,6 +11114,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "沒有後台任務"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有後臺任務"
           }
         }
       }
@@ -11571,7 +11547,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "首次解鎖之後可以訪問，以該裝置為限"
+            "value" : "首次解鎖之後可以訪問，以該設備為限"
           }
         },
         "zh-Hant-TW" : {
@@ -11629,7 +11605,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "不存在文件夾的訪問權限。"
+            "value" : "不存在資料夾的訪問權限。"
           }
         },
         "zh-Hant-TW" : {
@@ -12847,12 +12823,6 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "條目搜索範圍"
-          }
-        },
-        "zh-Hant-TW" : {
-          "stringUnit" : {
-            "state" : "translated",
             "value" : "條目搜尋範圍"
           }
         }
@@ -13008,13 +12978,13 @@
         "zh-Hans-CN" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "浏览器"
+            "value" : "浏览"
           }
         },
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "瀏覽器"
+            "value" : "瀏覽"
           }
         }
       }
@@ -13446,7 +13416,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這些命令出現在被監視文件夾的關聯菜單中。"
+            "value" : "這些命令出現在被監視資料夾的關聯菜單中。"
           }
         },
         "zh-Hant-TW" : {
@@ -13575,12 +13545,6 @@
             "state" : "translated",
             "value" : "上下文佔滿時"
           }
-        },
-        "zh-Hant-TW" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上下文佔滿時"
-          }
         }
       }
     },
@@ -13602,13 +13566,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "捨棄舊輪次"
-          }
-        },
-        "zh-Hant-TW" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "捨棄舊輪次"
+            "value" : "丟棄舊輪次"
           }
         }
       }
@@ -13629,12 +13587,6 @@
           }
         },
         "zh-Hant-HK" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "摘要舊輪次"
-          }
-        },
-        "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "摘要舊輪次"
@@ -14063,19 +14015,25 @@
         "en-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auto"
+            "value" : "Default"
           }
         },
         "zh-Hans-CN" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自动"
+            "value" : "默认"
           }
         },
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自動"
+            "value" : "默認"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預設"
           }
         }
       }
@@ -14092,13 +14050,19 @@
         "zh-Hans-CN" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "验证模式：暂存完整输出，经由完整性检查而提交；自动模式：根据格式选择当前可以使用的传输方式。"
+            "value" : "验证模式：暂存完整输出，经由完整性检查而提交；默认模式：根据格式选择当前可以使用的传输方式。"
           }
         },
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "驗證模式：暫存完整輸出，經由完整性檢查而提交；自動模式：根據格式選擇當前可以使用的傳輸方式。"
+            "value" : "驗證模式：暫存完整輸出，經由完整性檢查而提交；默認模式：根據格式選擇當前可以使用的傳輸方式。"
+          }
+        },
+        "zh-Hant-TW" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驗證模式：暫存完整輸出，經由完整性檢查而提交；預設模式：根據格式選擇當前可以使用的傳輸方式。"
           }
         }
       }
@@ -14830,19 +14794,19 @@
         "zh-Hans-CN" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "输入 0000 到 7777 之间的权限值。"
+            "value" : "输入 0000 至 7777 之间的权限值。"
           }
         },
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "輸入 0000 到 7777 之間的權限值。"
+            "value" : "輸入 0000 至 7777 之間的權限值。"
           }
         },
         "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "輸入 0000 到 7777 之間的許可權值。"
+            "value" : "輸入 0000 至 7777 之間的許可權值。"
           }
         }
       }
@@ -16103,7 +16067,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "整合"
+            "value" : "集成"
           }
         },
         "zh-Hant-TW" : {
@@ -17037,19 +17001,13 @@
         "zh-Hans-CN" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择文件夹"
+            "value" : "选取文件夹"
           }
         },
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選擇文件夾"
-          }
-        },
-        "zh-Hant-TW" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選擇資料夾"
+            "value" : "選取資料夾"
           }
         }
       }
@@ -17101,7 +17059,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使用默認文件夾"
+            "value" : "使用默認資料夾"
           }
         },
         "zh-Hant-TW" : {
@@ -17168,12 +17126,6 @@
           }
         },
         "zh-Hant-HK" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "模組文件夾中沒有安裝模組。"
-          }
-        },
-        "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "模組資料夾中沒有安裝模組。"
@@ -17249,12 +17201,6 @@
           }
         },
         "zh-Hant-HK" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "文件夾"
-          }
-        },
-        "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "資料夾"
@@ -18178,7 +18124,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "停用時，程序不會出現助手。回答來自端側模型或你選取的服務器；除了你指定的目標，不會向任意地方發送數據。"
+            "value" : "停用時，程序不會出現助手。回答來自端側模型或你選取的伺服器；除了你指定的目標，不會向任意地方發送數據。"
           }
         },
         "zh-Hant-TW" : {
@@ -19400,19 +19346,7 @@
         "en-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Standard library implementation"
-          }
-        },
-        "zh-Hans-CN" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "标准库实现"
-          }
-        },
-        "zh-Hant-HK" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "標準庫實現"
+            "value" : "Offprem"
           }
         }
       }
@@ -19423,19 +19357,7 @@
         "en-US" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Own implementation"
-          }
-        },
-        "zh-Hans-CN" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自有实现"
-          }
-        },
-        "zh-Hant-HK" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自有實現"
+            "value" : "Onprem"
           }
         }
       }
@@ -20409,7 +20331,7 @@
         "zh-Hans-CN" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "取反"
+            "value" : "反向"
           }
         }
       }
@@ -20472,7 +20394,13 @@
         "zh-Hans-CN" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "取向"
+            "value" : "极性"
+          }
+        },
+        "zh-Hant-HK" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "極性"
           }
         }
       }
@@ -20847,12 +20775,6 @@
             "state" : "translated",
             "value" : "標準"
           }
-        },
-        "zh-Hant-TW" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "標準"
-          }
         }
       }
     },
@@ -20871,7 +20793,7 @@
             "value" : "搜索"
           }
         },
-        "zh-Hant-TW" : {
+        "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜尋"
@@ -20949,7 +20871,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜索設置"
+            "value" : "搜尋設置"
           }
         },
         "zh-Hant-TW" : {
@@ -21109,7 +21031,7 @@
             "value" : "搜索索引"
           }
         },
-        "zh-Hant-TW" : {
+        "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜尋索引"
@@ -21132,7 +21054,7 @@
             "value" : "搜索匹配方式"
           }
         },
-        "zh-Hant-TW" : {
+        "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜尋匹配方式"
@@ -21934,12 +21856,6 @@
           }
         },
         "zh-Hant-HK" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "排序方向"
-          }
-        },
-        "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "排序方向"
@@ -22805,19 +22721,19 @@
         "zh-Hans-CN" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "将当前视图用作默认"
+            "value" : "将当前视图作为默认"
           }
         },
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "將當前視圖用作默認"
+            "value" : "將當前視圖作為默認"
           }
         },
         "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "將當前檢視用作預設"
+            "value" : "將當前檢視作為預設"
           }
         }
       }
@@ -23907,7 +23823,7 @@
         "zh-Hant-HK" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打開一個歸檔以搜索其中的條目。"
+            "value" : "打開一個歸檔以搜尋其中的條目。"
           }
         },
         "zh-Hant-TW" : {
@@ -24112,12 +24028,6 @@
           }
         },
         "zh-Hant-HK" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "搜索命令、歸檔與條目"
-          }
-        },
-        "zh-Hant-TW" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "搜尋命令、歸檔與條目"
@@ -24796,24 +24706,6 @@
               }
             }
           }
-        },
-        "zh-Hant-TW" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld 個項目需要密碼，因此，沒有解開。"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%1$lld 個項目需要密碼，因此，沒有解開。"
-                }
-              }
-            }
-          }
         }
       }
     },
@@ -24836,12 +24728,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%1$@”需要密碼，因此，沒有解出。"
-          }
-        },
-        "zh-Hant-TW" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "“%1$@”需要密碼，因此，沒有解開。"
           }
         }
       }

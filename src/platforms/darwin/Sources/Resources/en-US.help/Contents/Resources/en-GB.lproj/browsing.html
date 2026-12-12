@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8">
+    <meta name="AppleTitle" content="Browsing, Search, and View Options">
+    <meta name="robots" content="anchors">
+    <title>Browsing, Search, and View Options: Transform Help</title>
+
+    <style>
+        body { font-family: -apple-system, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.6; color: #1c1c1e; }
+        h1 { font-size: 1.55rem; border-bottom: 1px solid rgba(127,127,127,0.35); padding-bottom: 0.4rem; }
+        h2 { font-size: 1.12rem; margin-top: 1.9rem; }
+        h3 { font-size: 1rem; margin-top: 1.2rem; }
+        p, li { font-size: 0.93rem; }
+        code { font-size: 0.86rem; font-family: ui-monospace, Menlo, monospace; background: rgba(127,127,127,0.12); padding: 0 0.25em; border-radius: 4px; }
+        table { border-collapse: collapse; width: 100%; font-size: 0.88rem; margin: 0.6rem 0; }
+        th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid rgba(127,127,127,0.25); vertical-align: top; }
+        th { font-weight: 600; }
+        a { color: inherit; text-decoration: none; }
+        a:hover { text-decoration: underline; text-underline-offset: 3px; }
+        nav ol.toc { padding-left: 1.4rem; }
+        nav ol.toc li { margin: 0.3rem 0; font-weight: 500; }
+        .note { font-size: 0.85rem; color: #6e6e73; }
+    </style>
+
+</head>
+<body>
+<a name="browsing"></a>
+
+<h1>Browsing, Search, and View Options</h1><h2>Search</h2><table>
+<tr><th>Location</th><th>Query scope</th><th>Hits</th></tr>
+<tr><td><b>Browse</b> search field</td><td>The listing of the current archive</td><td>The matcher scores every <b>listed</b> entry and keeps rows at or above its floor.</td></tr>
+<tr><td>Search card on the workbench</td><td>Archives you have browsed at least once</td><td>The entry index decides which rows hit; relevance decides their order.</td></tr>
+<tr><td>Spotlight search field</td><td>Menu commands, recent archives, and entries in the current archive</td><td>One matcher scores them; scope selection narrows the scored set.</td></tr>
+<tr><td>Settings search field</td><td>Rows in the current scope and in panes shown by this build</td><td>Matching applies to those rows.</td></tr>
+<tr><td>Help search field</td><td>The manual</td><td>The manual's index.</td></tr>
+</table><h3>Browse search field</h3><p>"View Options &gt; Search Matching" decides how input is read:</p><ul><li><p>"Automatic": an exact match when the UTF-8 form is shorter than four bytes, and a typo-tolerant match otherwise.</p></li><li><p>"Contains": the entry must contain a continuous run of text.</p></li><li><p>"Fuzzy": word starts and uppercase boundaries score higher, so scattered hits can still rank.</p></li></ul><p>Scoring uses names after deduplication and is cached by query and listing version; at 256 names, scoring runs in parallel and merges by order.</p><h3>Search card</h3><p>Each <strong>List</strong> replaces the archive's index rows in one transaction. The card searches archives you have browsed at least once. It requests at most 100 hits, returned by archive and path, and shows the 50 highest-scoring rows. "View Options &gt; Entry Search Scope" chooses between indexed archives and recent archives; clicking a hit opens its archive in <strong>Browse</strong>.</p><p>When an archive disappears from disk, its hits are discarded before the result cap is applied. When archive contents change, rows stay until the next <strong>List</strong>.</p><p>The query accepts filters besides keywords:</p><ul><li><p><code>ext:png;jpg</code> keeps extensions; <code>type:image</code> keeps a category (image, audio, movie, text, doc, code, archive, spreadsheet, presentation, pdf, app, font); <code>file:</code> and <code>folder:</code> keep a kind.</p></li><li><p><code>size:&gt;1m</code>, <code>size:1m..10m</code>, or <code>size:large</code> keeps a size band. Units accepted: <code>b</code>, <code>k</code>, <code>kb</code>, <code>kib</code>, <code>m</code>, <code>mb</code>, <code>mib</code>, <code>g</code>, <code>gb</code>, <code>gib</code>, <code>t</code>, and <code>p</code>; a bare number means "at least".</p></li><li><p><code>dm:today</code> or <code>dm:2024-01-01..2024-03-31</code> keeps a date band; a day, a comparison, and <code>yesterday</code>, <code>thisweek</code>, <code>lastweek</code>, <code>thismonth</code>, <code>lastmonth</code>, <code>thisyear</code>, <code>lastyear</code>, <code>pastweek</code>, <code>pastmonth</code>, and <code>pastyear</code> are accepted.</p></li><li><p><code>*</code> and <code>?</code> are in-word wildcards; quotes keep text literal: <code>"*.rs"</code> finds a file named <code>*.rs</code>, while <code>*.rs</code> finds Rust source files.</p></li><li><p><code>!word</code> excludes, <code>|</code> takes either side, and parentheses group. Precedence is <code>!</code> first, <code>|</code> next, and adjacent keywords as AND; for example, <code>foo bar|baz</code> means <code>foo AND (bar OR baz)</code>.</p></li><li><p>When a container declares no size or modification time, the corresponding constraint is false. For example, <code>!size:&gt;1m</code> does not exclude that entry.</p></li></ul><h3>Spotlight</h3><p>Press ⇧⌘P to open the panel. Commands the menu would refuse do not appear; recent archives are ordered by most recent open; with no archive open, the panel shows no entries. Press ⌃1 through ⌃4 to search everything, commands, recent archives, and the current archive; ↑ and ↓ move the selection, Return activates it, and Esc closes the panel.</p><p>Commands run as they do from the menu; an archive row opens that archive; an entry row selects the entry in the browser and expands its folder if needed.</p><h3>Relevance</h3><p>"Settings &gt; General &gt; Relevance" holds the four values the matcher reads:</p><ul><li><p>"Path depth": Ignore, Slight, Moderate, or Strong. An entry loses score for each level below the archive root; ordering does not change the set the index has decided.</p></li><li><p>"Typo tolerance": None, One edit, Two edits, or Three edits. The maximum edit distance between the entry and the query.</p></li><li><p>"Match strictness": Lenient, Standard, or Strict. The score floor an entry must reach.</p></li><li><p>"Scoring emphasis": Balanced, Contiguous runs, Early hits, or Word starts. What the score rewards.</p></li></ul><p>In general, these values decide both whether an entry appears and its order; the exception is the search card, where the index has already decided the set and these values decide only order.</p><h2>Preview</h2><p>"View Options &gt; Show Preview" opens a trailing pane; drag the divider to change its width. Space opens the shared system preview panel, which floats above all windows; ↑ and ↓ move the browser selection, and Space or Esc closes the panel.</p><p>Folders, symbolic links, empty entries, entries above the preview size limit, and encrypted entries without a password cannot be previewed.</p><h2>Keyboard shortcuts</h2><table>
+<tr><th>Remappable commands</th><th>Shortcut</th></tr>
+<tr><td>Archive</td><td>⇧⌘N</td></tr>
+<tr><td>Unarchive</td><td>⌘E</td></tr>
+<tr><td>Compress</td><td>⇧⌘C</td></tr>
+<tr><td>Decompress</td><td>⌘D</td></tr>
+<tr><td><b>Browse</b></td><td>⇧⌘B</td></tr>
+<tr><td>Mount</td><td>⇧⌘M</td></tr>
+<tr><td>Show</td><td>⌘N</td></tr>
+<tr><td>Run</td><td>⌘R</td></tr>
+<tr><td>Cancel</td><td>⌘.</td></tr>
+<tr><td>Toolbar</td><td>⌘⌥T</td></tr>
+<tr><td>Show Hidden Files</td><td>⇧⌘.</td></tr>
+<tr><td>Show Path Bar</td><td>⌘⌥P</td></tr>
+<tr><td>Check</td><td>⇧⌘K</td></tr>
+<tr><td>Live Log</td><td>⇧⌘L</td></tr>
+<tr><td>Spotlight</td><td>⇧⌘P</td></tr>
+</table><table>
+<tr><th>Fixed commands</th><th>Shortcut</th></tr>
+<tr><td>Settings</td><td>⌘,</td></tr>
+<tr><td>View Options</td><td>⌘J</td></tr>
+<tr><td>Preview panel</td><td>Space</td></tr>
+<tr><td>List / Icon / Column / Outline view</td><td>⌘1 / ⌘2 / ⌘3 / ⌘4</td></tr>
+<tr><td>Enter Full Screen</td><td>⌃⌘F</td></tr>
+<tr><td>Minimize</td><td>⌘M</td></tr>
+</table><p>Remap in "Settings &gt; Shortcuts".</p><h2>View Options</h2><p><strong>Browse</strong> an archive and choose View &gt; View Options (⌘J).</p><p>The step is generated by dividing the span by sixteen and rounding to a tidy number; narrowing the span does not change click positions. Defaults, steps, and ranges for bounded rows:</p><table>
+<tr><th>Row</th><th>Default</th><th>Step</th><th>Range</th></tr>
+<tr><td>Icon size</td><td>64 pt</td><td>8 pt</td><td>32 to 256 pt</td></tr>
+<tr><td>Column view minimum column width</td><td>160 pt</td><td>10 pt</td><td>80 to 600 pt</td></tr>
+<tr><td>Outline indentation per level</td><td>16 pt</td><td>2 pt</td><td>0 to 64 pt</td></tr>
+<tr><td>Default expansion depth</td><td>1 level</td><td>1 level</td><td>0 to 64 levels</td></tr>
+<tr><td>Hidden item dimming</td><td>70%</td><td>—</td><td>20% to 100%</td></tr>
+</table><p>List view column widths: 40 to 1,200 pt; default widths are Name 280 pt, Size 100 pt, Kind 120 pt, Date Modified 180 pt, and Stored Size 120 pt.</p>
+
+</body>
+</html>

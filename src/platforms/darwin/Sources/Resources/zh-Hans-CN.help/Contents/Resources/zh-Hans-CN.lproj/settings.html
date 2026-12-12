@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-Hans-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="AppleTitle" content="设置">
+    <meta name="robots" content="anchors">
+    <title>设置：Transform 帮助</title>
+
+    <style>
+        body { font-family: -apple-system, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1.25rem; line-height: 1.6; color: #1c1c1e; }
+        h1 { font-size: 1.55rem; border-bottom: 1px solid rgba(127,127,127,0.35); padding-bottom: 0.4rem; }
+        h2 { font-size: 1.12rem; margin-top: 1.9rem; }
+        h3 { font-size: 1rem; margin-top: 1.2rem; }
+        p, li { font-size: 0.93rem; }
+        code { font-size: 0.86rem; font-family: ui-monospace, Menlo, monospace; background: rgba(127,127,127,0.12); padding: 0 0.25em; border-radius: 4px; }
+        table { border-collapse: collapse; width: 100%; font-size: 0.88rem; margin: 0.6rem 0; }
+        th, td { text-align: left; padding: 0.35rem 0.6rem; border-bottom: 1px solid rgba(127,127,127,0.25); vertical-align: top; }
+        th { font-weight: 600; }
+        a { color: inherit; text-decoration: none; }
+        a:hover { text-decoration: underline; text-underline-offset: 3px; }
+        nav ol.toc { padding-left: 1.4rem; }
+        nav ol.toc li { margin: 0.3rem 0; font-weight: 500; }
+        .note { font-size: 0.85rem; color: #6e6e73; }
+    </style>
+
+</head>
+<body>
+<a name="settings"></a>
+
+<h1>设置</h1><h2>范围</h2><p>精简范围隐藏部分行。</p><h2>有界整数行</h2><p>步长：区间跨度除以十六并向下取整，计数与字节取不超过该值的 2 的幂，时间取不超过该值的 1‑2‑5 阶梯。</p><table>
+<tr><th>行</th><th>默认值</th><th>步长</th><th>区间</th></tr>
+<tr><td>删除较旧的文件</td><td>7 日</td><td>1 日</td><td>1 至 30 日</td></tr>
+<tr><td>图表采样</td><td>60</td><td>4</td><td>10 至 120</td></tr>
+<tr><td>打开被解档的项目之前的延迟</td><td>0 秒</td><td>1 秒</td><td>0 至 30 秒</td></tr>
+<tr><td>日志导出窗口</td><td>24 小时</td><td>20 小时</td><td>1 至 720 小时</td></tr>
+<tr><td>工作线程</td><td>4</td><td>2</td><td>1 至 64</td></tr>
+<tr><td>条目读取并发数</td><td>0</td><td>4</td><td>0 至 64</td></tr>
+<tr><td><b>工作区增长轮数</b></td><td>3</td><td>4</td><td>0 至 64</td></tr>
+<tr><td>进度间隔下限</td><td>250 毫秒</td><td>2,000 毫秒</td><td>0 至 60,000 毫秒</td></tr>
+<tr><td>吞吐量采样窗口</td><td>10</td><td>32</td><td>2 至 1,000</td></tr>
+<tr><td>吞吐量采样数上限</td><td>200</td><td>512</td><td>10 至 10,000</td></tr>
+<tr><td><b>Provider</b> 并发加载数上限</td><td>32</td><td>8</td><td>1 至 256</td></tr>
+<tr><td>请求期限</td><td>15 分钟</td><td>50 分钟</td><td>1 至 1,440 分钟</td></tr>
+<tr><td>快速查看的默认展开深度</td><td>1 层</td><td>1 层</td><td>0 至 8 层</td></tr>
+</table><p>“条目读取并发数”为 0 时取处理器核数的二分之一。</p><p>“工作区增长轮数”在<strong>引擎</strong>报告容量不足之前追加分配。</p><p>上限为 0 的输出/输入限制表示没有限制。</p><h2>通用</h2><ul><li><p>“程序的图标”是运行时 Dock 投影。</p></li><li><p>“启动时显示工作台窗口”在外部归档打开时，不影响工作台的显示，注意：工作台与归档<strong>浏览</strong>是两个窗口状态。</p></li><li><p>“搜索索引”的“存储”为 SQLite 或 mmap；切换时，迁移行。</p></li><li><p>“相关程度”。参见，<a href="browsing.html">浏览、搜索与视图选项</a>。</p></li><li><p>“iCloud 同步”分组同步，停用一组不影响远端的值的保留。</p></li></ul><h2>容器</h2><ul><li><p>“继承隔离属性”使解档文件在系统首次打开时继续接受 Gatekeeper 评估。</p></li><li><p>“设置资源限制”没有值时，<strong>引擎</strong>应用其输出上限。</p></li><li><p>“工作目录”影响任务期间的暂存位置。</p></li></ul><h2>模板</h2><p><strong>预制件</strong>可以编辑。<strong>预设</strong>固定其存储的字段。</p><h3>访达、关联菜单与服务</h3><p>“服务”菜单由 macOS 根据注册信息生成，<strong>程序</strong>在运行期间不增删条目。可以在“系统设置 &gt; 键盘 &gt; 键盘快捷键 &gt; 服务”中停用。</p><h2>快捷键</h2><p>参见，<a href="browsing.html">浏览、搜索与视图选项</a>。</p><h2>模组</h2><p>参见，<a href="mods.html">模组</a>。</p>
+
+</body>
+</html>

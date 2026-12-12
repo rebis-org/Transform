@@ -1,0 +1,21 @@
+{
+  "schema" : 1,
+  "abi" : {
+    "max" : 1,
+    "min" : 1
+  },
+  "capabilities" : [
+    {
+      "capability" : "rules",
+      "version" : 1
+    }
+  ],
+  "entry" : "main.wasm",
+  "frontend" : "wasm",
+  "id" : "dev.rebis.sample.wasm",
+  "limits" : {
+
+  },
+  "name" : "Sample Rules (WebAssembly)",
+  "version" : "0.1.0"
+}

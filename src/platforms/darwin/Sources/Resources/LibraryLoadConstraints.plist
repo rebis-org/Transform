@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>signing-identifier</key>
+	<dict>
+		<key>$in</key>
+		<array>
+			<string>ModsHelper</string>
+			<string>darwin.Macros</string>
+			<string>dev.rebis.transform</string>
+			<string>dev.rebis.transform.action</string>
+			<string>dev.rebis.transform.backend</string>
+			<string>dev.rebis.transform.crash</string>
+			<string>dev.rebis.transform.file</string>
+			<string>dev.rebis.transform.finder</string>
+			<string>dev.rebis.transform.live</string>
+			<string>dev.rebis.transform.look</string>
+			<string>dev.rebis.transform.mods.service</string>
+			<string>dev.rebis.transform.substrate</string>
+			<string>org.rebis.stdk</string>
+			<string>swift-protobuf.SwiftProtobuf</string>
+		</array>
+	</dict>
+</dict>
+</plist>
